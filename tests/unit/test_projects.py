@@ -142,6 +142,14 @@ def test_detect_multiple_stacks(tmp_path: Path) -> None:
     assert {s.stack for s in detect_stacks(tmp_path)} == {"go", "cmake", "docker"}
 
 
+def test_cmake_gates_name_the_configuration(tmp_path: Path) -> None:
+    # Visual Studio generators are multi-config: ctest refuses to run without -C.
+    _write(tmp_path, {"CMakeLists.txt": ""})
+    (cmake,) = detect_stacks(tmp_path)
+    assert cmake.gates["build"].command[-2:] == ["--config", "Debug"]
+    assert cmake.gates["unit"].command[3:5] == ["-C", "Debug"]
+
+
 def test_corrupt_manifest_does_not_crash(tmp_path: Path) -> None:
     _write(tmp_path, {"package.json": "{not json", "pyproject.toml": "[[[ broken"})
     assert {s.stack for s in detect_stacks(tmp_path)} == {"node", "python"}

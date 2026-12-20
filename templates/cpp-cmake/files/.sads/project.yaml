@@ -1,0 +1,32 @@
+# SADS configuration of this project (committed with the code).
+# Reference: docs/configuration.md in the SADS repository.
+version: 1
+name: {{name}}
+description: {{description_json}}
+classification: internal        # public | internal | confidential | local-only
+default_branch: main
+protected_branches: [main]
+stacks: [cmake]
+
+# The acceptance contract: a task is done only if these pass on its commit.
+# The build treats compiler warnings as errors (see CMakeLists.txt).
+gates:
+  configure:
+    command: [cmake, -S, ., -B, build]
+    timeout_s: 600
+  build:
+    command: [cmake, --build, build, --config, Debug]
+    timeout_s: 1800
+  test:
+    command: [ctest, --test-dir, build, -C, Debug, --output-on-failure]
+    timeout_s: 900
+
+max_parallel_tasks: 2
+
+instructions: |
+  {{description}}
+  C++17, built with CMake. Logic in src/ and include/{{package}}/ with no user-interface
+  code, tested in tests/ with the TEST and CHECK macros of tests/test_main.cpp (no test
+  framework to download). New source files are added to CMakeLists.txt.
+  Compiler warnings are errors. Every change keeps these passing:
+  cmake -S . -B build; cmake --build build --config Debug; ctest --test-dir build -C Debug

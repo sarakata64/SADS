@@ -163,10 +163,17 @@ def detect_jvm(repo: Path) -> StackDetection | None:
 def detect_cmake(repo: Path) -> StackDetection | None:
     if not (repo / "CMakeLists.txt").is_file():
         return None
+    # Multi-config generators (Visual Studio, the default on Windows) need the
+    # configuration named at build and test time; single-config generators ignore it.
     gates = {
         "configure": GateSpec(command=["cmake", "-S", ".", "-B", "build-sads"]),
-        "build": GateSpec(command=["cmake", "--build", "build-sads"], timeout_s=3600),
-        "unit": GateSpec(command=["ctest", "--test-dir", "build-sads"], mandatory=False),
+        "build": GateSpec(
+            command=["cmake", "--build", "build-sads", "--config", "Debug"], timeout_s=3600
+        ),
+        "unit": GateSpec(
+            command=["ctest", "--test-dir", "build-sads", "-C", "Debug", "--output-on-failure"],
+            mandatory=False,
+        ),
     }
     return StackDetection("cmake", ["CMakeLists.txt"], gates, ["systems-engineer"])
 

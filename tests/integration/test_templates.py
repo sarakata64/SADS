@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -33,11 +34,11 @@ def git_identity(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_shipped_templates_are_listed() -> None:
     names = [t.name for t in list_templates()]
-    assert names == ["python-package", "static-web"]
+    assert names == ["cpp-cmake", "python-package", "static-web"]
     assert all(t.description for t in list_templates())
 
 
-@pytest.mark.parametrize("template", ["static-web", "python-package"])
+@pytest.mark.parametrize("template", ["static-web", "python-package", "cpp-cmake"])
 def test_every_template_renders_a_valid_config(tmp_path: Path, template: str) -> None:
     files = render_template(
         get_template(template),
@@ -58,6 +59,20 @@ def test_python_package_names_its_package(tmp_path: Path) -> None:
     assert Path("src/my_tool/__init__.py") in files
     assert Path("tests/test_my_tool.py") in files
     assert "from my_tool import" in (tmp_path / "tests/test_my_tool.py").read_text("utf-8")
+
+
+@pytest.mark.skipif(shutil.which("cmake") is None, reason="needs CMake and a C++ compiler")
+def test_cpp_template_gates_pass_on_the_rendered_project(tmp_path: Path) -> None:
+    render_template(get_template("cpp-cmake"), tmp_path, name="stock-app", description="Stock.")
+    config = load_project_config(tmp_path)
+    assert config is not None
+    assert list(config.gates) == ["configure", "build", "test"]
+    for name, gate in config.gates.items():
+        done = subprocess.run(
+            gate.command, cwd=tmp_path, capture_output=True, text=True, timeout=gate.timeout_s
+        )
+        assert done.returncode == 0, f"gate {name} failed:\n{done.stdout}\n{done.stderr}"
+    assert "100% tests passed" in done.stdout
 
 
 def test_existing_files_are_never_overwritten(tmp_path: Path) -> None:

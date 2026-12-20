@@ -1,0 +1,1 @@
+description: C++17 project built with CMake (core library, program, dependency-free tests run by ctest), with configure, build (warnings as errors) and test gates.

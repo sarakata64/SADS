@@ -185,6 +185,7 @@ Gate names use lowercase letters, digits, `-` and `_`. The built-in secret scann
 |---|---|---|
 | `static-web` | `site-check`: structure, accessibility basics, links and no CDN (`tools/check_site.py`, Python standard library only) | `frontend-engineer`: `site/**` |
 | `python-package` | `unit` (`uv run pytest -q`), `lint` (`uv run ruff check .`), `types` (`uv run mypy`) | none |
+| `cpp-cmake` | `configure` (`cmake -S . -B build`), `build` (`cmake --build build --config Debug`, compiler warnings are errors), `test` (`ctest --test-dir build -C Debug`; the tests use a small built-in runner, nothing to download) | none |
 
 A template is a folder `templates/<name>/` of the SADS checkout: a `template.yaml` with a `description`, and a `files/` tree. Contents and paths can use `{{name}}`, `{{package}}` (the name as a Python identifier), `{{description}}` and `{{description_json}}` (quoted, for YAML and TOML). The rendered `.sads/project.yaml` is validated before anything is written.
 
