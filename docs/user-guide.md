@@ -1,0 +1,154 @@
+# SADS user guide
+
+SADS turns a goal ("add CSV export to the reports page") into a plan of tasks, has AI agents do them in isolated Git worktrees, checks every result with your own quality gates and an independent review, and only changes your main branch once you approve.
+
+This guide assumes SADS is installed ([Installation](installation.md)), the API and scheduler are running (`sads serve`, `sads run`), and at least one provider is declared and tested.
+
+Everything below can be done from the dashboard (<http://127.0.0.1:8765>), the CLI, or the [HTTP API](api.md). They act on the same data.
+
+## Concepts
+
+| Term | Meaning |
+|---|---|
+| **Project** | A Git repository registered with SADS, with its configuration in `.sads/project.yaml` |
+| **Mission** | A goal for one project. It is planned into tasks, run, verified, then delivered |
+| **Task** | One unit of work for one role, such as "Add the export endpoint" for `backend-engineer`. It may depend on other tasks |
+| **Role** | One of 20 agent definitions in `agents/`: what the agent does, which tools it may use, where it may write |
+| **Run** | One agent session on a task (or a planning or review session). A task may need several runs |
+| **Gate** | A command from `project.yaml` (tests, linter, type checker, build) that must pass on the agent's commit |
+| **Approval** | A decision only a human can take: plan, delivery, a destructive command, a knowledge promotion |
+
+## 1. Configure a project
+
+`sads project scan <path>` inspects a repository without changing it. It detects the stacks and proposes a configuration. `sads project add <path>` registers the repository:
+- with `--accept-proposal`, SADS uses the proposed configuration as is;
+- with `--config file.yaml`, it uses the configuration you reviewed;
+- with nothing, it uses the `.sads/project.yaml` already committed in the repository.
+
+```yaml
+version: 1
+name: shop
+description: Online shop backend
+classification: internal        # public | internal | confidential | local-only
+default_branch: main
+protected_branches: [main]
+gates:
+  unit:
+    command: [uv, run, pytest, -q]
+    timeout_s: 900
+  lint:
+    command: [uv, run, ruff, check, .]
+  types:
+    command: [uv, run, mypy]
+    mandatory: true             # default: every task must pass it
+  e2e:
+    command: [npm, run, test:e2e]
+    docker_image: node:22       # run in a container
+    network: false              # container without network (the default)
+write_scopes:                   # optional: narrow where a role may write
+  frontend-engineer: ["web/**"]
+allowed_providers: [claude, local-llama]   # optional
+max_parallel_tasks: 2
+instructions: |
+  Use the repository's existing patterns. Money is in integer cents.
+```
+
+- **Gates are the contract.** A task is done only when every mandatory gate passes on its exact commit. A gate whose tool is missing is `skipped`, never counted as passed. SADS also runs a built-in secret scanner on every change.
+- **Classification limits providers.** Confidential projects only use `self_hosted` or `local` providers, and `local-only` projects only `local` ones.
+- **Changes take effect on reload.** After editing `project.yaml`, run `sads project add` again or reload the project (`POST /api/v1/projects/{name}/reload`).
+
+## 2. Create and plan a mission
+
+```sh
+sads mission create shop "Add CSV export to the monthly sales report, with tests"
+sads mission plan-auto <mission-id>
+```
+
+`plan-auto` runs the Project Manager role read-only. It proposes tasks, their roles, acceptance criteria and dependencies. You can also write the plan yourself (`sads mission plan <id> plan.yaml`), in the same format as the plan shown by `sads mission show <id>`.
+
+Read the plan, then approve it:
+
+```sh
+sads mission approve <mission-id>
+```
+
+Nothing runs before this approval.
+
+## 3. What happens while it runs
+
+For each task whose prerequisites are done, the scheduler takes these steps:
+
+1. **Dispatch.** The router picks a provider and model that satisfy the role's needs, the project's classification and the budgets. SADS prepares the task's own worktree and branch (`sads/<task>-<slug>`), then starts the agent. Every tool call goes through the SADS policy: the agent cannot write outside its scope, push, change git configuration, read secrets or leave the worktree.
+2. **Commit.** SADS commits what the agent changed and checks every changed path against the role's write scope.
+3. **Gates.** SADS runs the project's gates on that commit and stores their logs as evidence.
+4. **Review.** A `code-reviewer` agent, on a different model when one is available, reviews the diff read-only. A blocking finding fails the attempt.
+5. **Integration.** The task branch is merged into the mission's integration branch (`sads/integration/...`). Conflicts are handed back to an agent to resolve, then gated again.
+
+**When an attempt fails** (a gate, a blocking review finding, a scope violation), the task is retried. The failure evidence goes into the next prompt. After its last attempt the task goes to `needs_human`: read its last error, then requeue it (`sads task requeue <id>`) or cancel it.
+
+**If the scheduler stops or crashes,** start it again. Interrupted tasks are recovered, and agents resume their session where possible.
+
+Follow progress on the dashboard's Missions, Task and Runs pages, which update live. From the CLI, use `sads mission show <id>`, `sads task list --mission <id>` and `sads task show <id>`.
+
+## 4. Verify and deliver
+
+When every task is done, the mission is `completed`. Your main branch has not changed yet.
+
+```sh
+sads mission verify <mission-id>     # runs every gate again on the integration commit
+sads mission deliver <mission-id>    # creates an approval request for that exact commit
+sads approval list
+sads approval approve <approval-id>  # or use the Approvals page, which shows the diff
+sads mission deliver <mission-id>    # fast-forwards main to the approved commit
+```
+
+Delivery is refused in four cases:
+- the gates have not passed on the integration commit;
+- the approval names a different commit, because the integration branch moved since;
+- `main` has moved since the mission started;
+- your checkout of `main` has uncommitted changes.
+
+SADS never pushes. Push `main` yourself when you are satisfied.
+
+## 5. Approvals
+
+| Kind | Raised when |
+|---|---|
+| `merge_protected` | A mission is delivered to a protected branch |
+| `destructive_command` | An agent needed a command the policy allows only with approval (hard reset, checkout of a protected branch). The approval covers that exact command, for that task |
+| `secret_access` | An agent's command names a secret file |
+| `knowledge_promote` | Someone asks to share a project lesson with all projects |
+
+Approvals are listed on the dashboard and by `sads approval list`. Every decision is written to the audit chain with who decided and why (`--reason`). Agents can never approve anything.
+
+## 6. Knowledge
+
+SADS gives agents relevant knowledge from three sources:
+
+- **Project knowledge.** Markdown files committed under `.sads/knowledge/` on the default branch. Edit them in the repository and run `sads knowledge reindex --project <name>`.
+- **Lessons.** When a task succeeds after a failure, SADS records what went wrong and what fixed it, for that project only. You can edit lessons on the Knowledge page.
+- **Shared knowledge.** Entries in `knowledge/global/`, plus lessons promoted with an approval (`sads knowledge promote <id>`).
+
+A project never sees another project's knowledge. `sads knowledge search "<words>" --project <name>` shows what an agent of that project would get.
+
+## 7. Monitoring and costs
+
+| Where | What it shows |
+|---|---|
+| `sads metrics` or the Monitoring page | Success rates and durations by role and model, gate pass rates, queue depth, scheduler status |
+| The Costs page | Token use and cost estimates per provider, model, project and mission. Each provider can have a daily budget (`daily_budget_usd`); when it is reached, the router stops choosing that provider |
+| `sads health`, or `/api/v1/health` with your token | The installation's state |
+| `sads audit verify` | Checks the whole audit chain; exit code 2 if a record was altered |
+
+## 8. Day-to-day commands
+
+| Task | Command |
+|---|---|
+| List projects, missions, tasks | `sads project list`, `sads mission list`, `sads task list` |
+| Cancel | `sads mission cancel <id>`, `sads task cancel <id>` |
+| Retry a stuck task | `sads task requeue <id> --reason "..."` |
+| Show the API token | `sads token show` |
+| Store a provider key | `sads secret set <name>`, then use `secret://<name>` in `providers.yaml` |
+| Back up | `sads backup create` (see [Operations](operations.md)) |
+
+Every command has `--help`.

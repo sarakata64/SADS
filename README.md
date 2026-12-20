@@ -4,21 +4,36 @@ SADS is a local orchestration platform for autonomous software development. It p
 
 SADS is **provider-independent**. You bring your own LLMs: the Claude Code CLI, any OpenAI-compatible API (OpenAI, Mistral, DeepSeek, OpenRouter, Ollama, vLLM, a self-hosted model on a remote server…), the Anthropic API, Gemini, or another agentic CLI. They can be local or remote, and are all declared in configuration.
 
-> **Status: under construction.** SADS is being built in phases. See [the architecture](docs/architecture/ARCHITECTURE.md) and [phase reports](docs/phase-reports/). Do not rely on it for real projects yet.
+> **Status: 0.1.0, first complete version.** All ten build phases are done and tested, including whole missions run end to end by real models. Read the [readiness assessment](docs/readiness.md) before relying on it: it is a single-user tool for your own machine.
+
+## Quick start
+
+```sh
+git clone https://github.com/sarakata64/SADS.git && cd SADS
+sh scripts/install.sh              # Windows: powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+sads provider init-claude          # or declare any other LLM in providers.yaml
+sads project add /path/to/repo --accept-proposal
+sads serve                         # API + dashboard on http://127.0.0.1:8765
+sads run                           # scheduler, in another terminal
+```
+
+Then create a mission from the dashboard, or with `sads mission create <project> "<goal>"` followed by `sads mission plan-auto <id>`. Docker: `docker compose -f docker/compose.yaml up -d --build`.
 
 ## Requirements
 
-- Python 3.12+ and [uv](https://docs.astral.sh/uv/)
+- Python 3.12 (installed by uv) and [uv](https://docs.astral.sh/uv/)
 - Git 2.40+
-- Node 22+ (dashboard)
-- At least one LLM provider (see the architecture, section 7)
-- Windows 11 or Linux
+- Node 22+ (to build the dashboard)
+- At least one LLM provider
+- Windows 11 or Linux; Docker optional
 
 ## Development
 
 ```bash
 uv sync
-uv run pytest
+uv run pytest                  # unit, integration and end-to-end tests
+uv run pytest -m live          # with a real provider (costs a few cents)
+uv run pytest -m packaging     # install scripts and Docker image on clean environments
 uv run ruff check .
 uv run mypy
 ```
@@ -35,5 +50,10 @@ npm run test:e2e       # end-to-end tests against a real, throwaway SADS backend
 
 ## Documentation
 
-- [Architecture](docs/architecture/ARCHITECTURE.md)
-- [Phase reports](docs/phase-reports/)
+- [Installation](docs/installation.md)
+- [User guide](docs/user-guide.md)
+- [HTTP API](docs/api.md) and its [OpenAPI document](docs/api/openapi.json)
+- [Security](docs/security.md)
+- [Operations](docs/operations.md): services, monitoring, backup and restore, upgrades, troubleshooting
+- [Readiness assessment](docs/readiness.md)
+- [Architecture](docs/architecture/ARCHITECTURE.md) and [phase reports](docs/phase-reports/)

@@ -64,5 +64,6 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
     "live: calls a real external provider or CLI (costs usage; run with -m live)",
+    "packaging: installs SADS or builds its Docker image on a clean environment (slow, needs network; run with -m packaging)",
 ]
-addopts = "-m 'not live' --strict-markers"
+addopts = "-m 'not live and not packaging' --strict-markers"

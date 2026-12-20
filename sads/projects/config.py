@@ -31,7 +31,8 @@ class GateSpec(BaseModel):
     mandatory: bool = True
     env: list[str] = Field(default_factory=list, description="secret/env names to inject")
     docker_image: str | None = None
-    network: bool = True
+    # Docker gates run with --network none unless they declare they need the network.
+    network: bool = False
 
     @field_validator("command", mode="before")
     @classmethod

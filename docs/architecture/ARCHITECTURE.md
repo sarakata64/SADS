@@ -45,10 +45,10 @@ The constraints that follow from this:
 | Queue | DB-backed leases + asyncio scheduler | Instead of Redis/Celery, which is poorly supported on Windows and too heavy for 8 GB |
 | Search / knowledge | SQLite FTS5 (BM25) | Optional embeddings through any configured embedding provider + `sqlite-vec` |
 | Observability | Structured JSON logs, metrics tables | OpenTelemetry exporter behind a flag |
-| Dashboard | Vite + React + TypeScript + TanStack Query | Served as static files by FastAPI |
+| Dashboard | Vite + React + TypeScript, no router or data library (hash routing, a small fetch hook) | Served as static files by FastAPI |
 | Secrets | OS keychain via `keyring` (Windows Credential Manager, macOS Keychain, Secret Service) | Env-var fallback for headless Linux |
-| Tests | pytest, pytest-asyncio, Playwright | `live` marker for tests that call a real provider |
-| Packaging | `uv`, `pyproject.toml` | `install.ps1` / `install.sh` |
+| Tests | pytest, pytest-asyncio, Playwright | `live` marker for tests that call a real provider, `packaging` marker for install and Docker image tests |
+| Packaging | `uv`, `pyproject.toml` | `install.ps1` / `install.sh` (editable uv tool), Docker image (`docker/Dockerfile`, non-root, data in `/data`) with a compose file |
 
 ---
 
@@ -81,7 +81,7 @@ The constraints that follow from this:
 └─────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Runtime data** lives in `SADS_HOME`. The default is `%LOCALAPPDATA%\SADS` on Windows and `~/.local/share/sads` on Linux. It holds `sads.db`, `config/`, `logs/`, `worktrees/`, `transcripts/` and `backups/`. Nothing in `SADS_HOME` is ever committed.
+**Runtime data** lives in `SADS_HOME`. The default is `%LOCALAPPDATA%\SADS` on Windows and `~/.local/share/sads` on Linux. It holds `sads.db`, `config/`, `logs/`, `runs/`, `worktrees/`, `transcripts/` and `backups/`. Nothing in `SADS_HOME` is ever committed. `sads backup create` writes a consistent zip of it, verified by SHA-256 on restore, with the database copied through SQLite's online backup API. The API token, worktrees and locks are left out. `sads backup restore` never deletes existing data: it moves it aside. It refuses while a scheduler runs or the database is open, then rewrites stored paths to the new `SADS_HOME`, migrates the schema and verifies the audit chain (`sads.ops.backup`, [operations guide](../operations.md)).
 
 Worktrees must live outside the SADS repository. Agent CLIs such as Claude Code load instruction files (`CLAUDE.md`) from parent directories, which would leak SADS's own instructions into project agents.
 
@@ -373,7 +373,7 @@ The body is a provider-neutral prompt.
 | API | Bound to 127.0.0.1 by default. Random 256-bit bearer token created at install. The WebSocket takes the same token in its first message, never in the URL. No CORS: the dashboard is served from the API's own origin, under a strict CSP |
 | Data classification | Enforced by the router (section 7.3) |
 | Resource limits | Concurrency caps, timeouts, max turns, budget caps, output-size caps |
-| Network | Web tools denied except for the Research role. Gates can run in Docker with `--network none` |
+| Network | Web tools denied except for the Research role. Gates can run in Docker, with `--network none` unless the gate sets `network: true` |
 | Prompt injection | Repository content is treated as untrusted. Policy enforcement does not depend on model behaviour |
 
 ---
@@ -454,6 +454,7 @@ SADS/
 │   ├── security/                  # policy engine, hook entry point, audit, secrets
 │   ├── knowledge/                 # store, indexer, retriever
 │   ├── monitoring/                # metrics, health, costs, alerts
+│   ├── ops/                       # backup and restore of SADS_HOME
 │   └── api/                       # FastAPI app, auth, routes, schemas, websocket
 ├── agents/                        # provider-neutral role definitions
 ├── skills/                        # SKILL.md library
@@ -461,10 +462,11 @@ SADS/
 ├── knowledge/global/
 ├── workflows/                     # mission templates (feature, bugfix, audit, release)
 ├── dashboard/                     # React + TypeScript app
-├── docker/                        # Dockerfile, compose
-├── scripts/                       # install.ps1, install.sh, start/stop, backup/restore, health
-├── tests/                         # unit/ integration/ e2e/ contract/
-└── docs/                          # architecture/ installation/ user-guide/ api/ security/ operations/
+├── docker/                        # Dockerfile, compose.yaml
+├── scripts/                       # install.ps1, install.sh
+├── tests/                         # unit/ integration/ e2e/ live/ packaging/
+└── docs/                          # architecture/, phase-reports/, api/openapi.json, installation,
+                                   # user-guide, api, security, operations, readiness
 ```
 
 ---

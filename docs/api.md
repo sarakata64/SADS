@@ -1,0 +1,106 @@
+# SADS HTTP API
+
+The dashboard uses this API, and it can be used to automate SADS. The full machine-readable description is [`docs/api/openapi.json`](api/openapi.json) (OpenAPI 3.1). A running server also serves it at `/openapi.json`, with interactive docs at `/docs`.
+
+The committed `openapi.json` is generated from the code (`uv run python -m sads.api.export docs/api/openapi.json`). A test fails when it is out of date.
+
+## Basics
+
+| | |
+|---|---|
+| Base URL | `http://127.0.0.1:8765/api/v1` (`SADS_API_HOST`, `SADS_API_PORT`, or `sads serve --host/--port`) |
+| Authentication | `Authorization: Bearer <token>` on every `/api/v1` endpoint, `/health` included. The token comes from `sads token show` (or `SADS_API_TOKEN`). Missing or wrong token: `401`. Only `GET /livez` (liveness, no data) is open |
+| Format | JSON in and out. Times are UTC ISO 8601. Ids are 32-character hex strings |
+| Errors | `{"detail": "...", "error": "<kind>"}` with `400` (invalid request or refused operation), `404` (unknown id), `409` (a guard or state transition refused the operation), `422` (validation, with field details) |
+| Actor | Decisions taken through the API (plan approval, approvals) are recorded as the human `user:<SADS_OWNER_NAME>`, default `user:owner` |
+
+Binding to anything other than a loopback address needs `sads serve --allow-remote`. If you do that, put a TLS reverse proxy in front: the API itself speaks plain HTTP.
+
+## Endpoints
+
+**System**
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/health` | Database, schema, disk; `services` reports the scheduler and providers |
+| GET | `/events?after=<seq>` | Event log by sequence number |
+| GET | `/metrics?days=7` | Run and gate statistics, queue, tasks by state |
+| GET | `/costs?days=30` | Token use and cost estimates |
+
+**Projects**
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/projects/scan` | `{"path"}`: read-only scan and proposed configuration |
+| POST | `/projects` | `{"path", "config"?, "write_config"?}`: register |
+| GET | `/projects`, `/projects/{name-or-id}` | List, show |
+| POST | `/projects/{ref}/reload` | Re-read `.sads/project.yaml` and re-index knowledge |
+| POST | `/projects/{ref}/archive` | Archive |
+
+**Missions**
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/projects/{ref}/missions` | `{"goal"}`: create (status `draft`) |
+| GET | `/missions`, `/missions/{id}` | List; show with tasks |
+| POST | `/missions/{id}/plan-auto` | Start planning by the Project Manager role (`202`; the result arrives as tasks and events) |
+| POST | `/missions/{id}/plan` | `{"plan": {...}}`: attach your own plan |
+| POST | `/missions/{id}/approve` | `{"reason"?}`: approve the plan; tasks start |
+| POST | `/missions/{id}/cancel` | Cancel |
+| POST | `/missions/{id}/verify` | Re-run all gates on the integration commit |
+| POST | `/missions/{id}/deliver` | Request delivery approval, or deliver once approved |
+
+**Tasks and runs**
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/tasks?project_id=&mission_id=&state=`, `/tasks/{id}` | List; show with dependencies |
+| POST | `/tasks/{id}/cancel`, `/tasks/{id}/requeue` | `{"reason"?}` |
+| GET | `/runs?task_id=&mission_id=&project_id=`, `/runs/{id}` | Agent runs |
+| GET | `/runs/{id}/transcript` | The run's conversation (tail) |
+| GET | `/gates?task_id=&mission_id=`, `/gates/{id}/log` | Gate results; log |
+
+**Approvals and audit**
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/approvals?status=pending` | Approval requests |
+| GET | `/approvals/{id}/preview` | What the approval would allow (diff, command) |
+| POST | `/approvals/{id}/approve`, `/approvals/{id}/reject` | `{"reason"?}` |
+| GET | `/audit`, `/audit/verify` | Audit events; chain verification |
+
+**Providers and knowledge**
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/providers` | Declared providers, models, verification status |
+| POST | `/providers/{id}/models/{model}/test` | Live check of one model |
+| GET | `/knowledge?project=`, `/knowledge/search?q=&project=`, `/knowledge/{id}` | Read, scoped to global plus that project |
+| PUT | `/knowledge/{id}` | Edit a lesson |
+| POST | `/knowledge/{id}/promote` | Request promotion to global (creates an approval) |
+| POST | `/knowledge/reindex?project=` | Re-index |
+
+## Live updates
+
+`WS /api/v1/ws` streams events.
+
+1. Send `{"token": "<token>", "after": <last seq seen>}` as the first message, within a few seconds. The token is never put in the URL. A wrong or missing token closes the socket with code `4401`. Without `after`, the stream starts from the latest event.
+2. The server answers `{"type": "ready", "after": <seq>}`, then sends each event as `{"type": "event", "seq", "ts", "topic", "project_id", "payload"}`. Events committed by other processes (the scheduler) are included. To resume after a disconnection, reconnect with the last `seq` you saw.
+
+## Example: a mission from a script
+
+```sh
+TOKEN=$(sads token show)
+API=http://127.0.0.1:8765/api/v1
+H="Authorization: Bearer $TOKEN"
+
+MID=$(curl -s -H "$H" -H 'content-type: application/json' \
+  -d '{"goal":"Add a /healthz endpoint with a test"}' \
+  $API/projects/shop/missions | jq -r .id)
+curl -s -X POST -H "$H" $API/missions/$MID/plan-auto
+# ...review the tasks of GET $API/missions/$MID, then:
+curl -s -H "$H" -H 'content-type: application/json' -d '{"reason":"looks right"}' \
+  $API/missions/$MID/approve
+```
+
+The end-to-end test `tests/e2e/test_mission_e2e.py` drives a complete mission through this API and the CLI: planning, approval, verification, delivery approval and delivery.

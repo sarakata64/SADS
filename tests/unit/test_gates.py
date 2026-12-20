@@ -96,14 +96,14 @@ def test_mask_prefers_longest() -> None:
     assert mask("abc abcdef", ["abc", "abcdef"]) == "*** ***"
 
 
-def test_docker_argv_isolates_network_by_default_off(tmp_path: Path) -> None:
-    offline = GateSpec(command=["npm", "test"], docker_image="node:22", network=False, env=["A"])
+def test_docker_argv_has_no_network_unless_the_gate_asks(tmp_path: Path) -> None:
+    offline = GateSpec(command=["npm", "test"], docker_image="node:22", env=["A"])
     argv = docker_argv(offline, tmp_path, ["A"])
     assert argv[:2] == ["docker", "run"] and "--privileged" not in argv
     assert argv[argv.index("--network") + 1] == "none"
     assert argv[argv.index("-e") + 1] == "A"
     assert argv[-3:] == ["node:22", "npm", "test"]
-    online = GateSpec(command=["npm", "test"], docker_image="node:22")
+    online = GateSpec(command=["npm", "test"], docker_image="node:22", network=True)
     assert "--network" not in docker_argv(online, tmp_path, [])
 
 

@@ -1,0 +1,37 @@
+# SADS with Docker Compose: the API (with the dashboard) and the scheduler share /data.
+#
+#   docker compose -f docker/compose.yaml up -d --build
+#   docker compose -f docker/compose.yaml exec api sads token show
+#
+# The API is published on 127.0.0.1 only. Put repositories under ./repos (mounted at
+# /repos) and register them with: docker compose ... exec api sads project add /repos/<name>
+# Provider keys come from the environment (env://VAR references in providers.yaml):
+# list them under `environment` below, never in this file.
+
+services:
+  init:
+    build: { context: .., dockerfile: docker/Dockerfile }
+    image: sads:local
+    command: ["init"]
+    volumes: [sads-data:/data]
+
+  api:
+    image: sads:local
+    command: ["serve", "--allow-remote"]
+    depends_on: { init: { condition: service_completed_successfully } }
+    ports: ["127.0.0.1:8765:8765"]
+    volumes: [sads-data:/data, ./repos:/repos]
+    restart: unless-stopped
+
+  scheduler:
+    image: sads:local
+    command: ["run"]
+    depends_on: { init: { condition: service_completed_successfully } }
+    volumes: [sads-data:/data, ./repos:/repos]
+    healthcheck: { disable: true }
+    restart: unless-stopped
+    # environment:
+    #   OPENAI_API_KEY: ${OPENAI_API_KEY}
+
+volumes:
+  sads-data:

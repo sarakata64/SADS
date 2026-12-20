@@ -1,8 +1,9 @@
 """API bearer token.
 
-Phase 2 keeps the token in ``SADS_HOME/config/api_token``. The file is created with
-owner-only permissions on POSIX, and ``%LOCALAPPDATA%`` is per-user on Windows.
-``SADS_API_TOKEN`` overrides it. Phase 6 moves storage to the OS keychain.
+The token lives in ``SADS_HOME/config/api_token``. The file is created with owner-only
+permissions on POSIX, and ``%LOCALAPPDATA%`` is per-user on Windows. ``SADS_API_TOKEN``
+overrides it. It stays a file, not a keychain entry, so headless servers and containers
+(which usually have no keychain backend) work the same way. Backups never include it.
 """
 
 from __future__ import annotations

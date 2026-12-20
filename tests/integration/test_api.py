@@ -109,3 +109,12 @@ def test_short_env_token_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SADS_API_TOKEN", "short")
     with pytest.raises(ValueError, match="at least"):
         load_or_create_api_token(Settings())
+
+
+def test_committed_openapi_document_matches_the_code() -> None:
+    from sads.api.export import render
+
+    committed = Path(__file__).resolve().parents[2] / "docs" / "api" / "openapi.json"
+    assert committed.read_text(encoding="utf-8") == render(), (
+        "docs/api/openapi.json is stale: uv run python -m sads.api.export docs/api/openapi.json"
+    )
