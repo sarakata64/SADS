@@ -49,11 +49,12 @@ npm run test:e2e       # end-to-end tests against a real, throwaway SADS backend
 
 ## Documentation
 
-- **En français :** [documentation en français](docs/fr/README.md), avec un [tutoriel pas à pas](docs/fr/tutoriel-site-vitrine.md) et le [guide d'utilisation](docs/fr/guide-utilisateur.md)
+- **En français :** [documentation en français](docs/fr/README.md), avec deux tutoriels pas à pas ([site vitrine](docs/fr/tutoriel-site-vitrine.md), [application desktop en C++](docs/fr/tutoriel-app-stock-cpp.md)) et le [guide d'utilisation](docs/fr/guide-utilisateur.md)
 - [Installation](docs/installation.md)
 - [User guide](docs/user-guide.md)
 - [Configuration reference](docs/configuration.md): every setting in one page
 - [Worked example](docs/configuration-example.md): configure SADS and build a static website, step by step, with every command
+- [Worked example, C++](docs/configuration-example-cpp.md): a Windows desktop application in C++ (CMake, MSVC), from the template to delivery
 - [Configuring providers](docs/providers.md): models, ranks, capabilities, budgets, routing
 - [Agents, skills and prompts](docs/agents.md): the 20 roles, skills, and exactly what an agent receives
 - [HTTP API](docs/api.md) and its [OpenAPI document](docs/api/openapi.json)

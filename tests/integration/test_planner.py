@@ -8,7 +8,8 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from sads.core.enums import MissionStatus, RunOutcome
+from sads.core.enums import MissionStatus, ProjectStatus, RunOutcome
+from sads.core.errors import GuardFailedError
 from sads.core.settings import Settings
 from sads.db.models import Event, Mission, Project, Run
 from sads.orchestrator.dispatch import AgentServices
@@ -175,3 +176,10 @@ async def test_planner_that_modifies_the_repository_is_rejected(
     assert len(llm.requests) == 1  # not retried
     with session_factory() as s:
         assert s.get_one(Mission, mission.id).status is MissionStatus.DRAFT
+
+
+def test_an_archived_project_takes_no_new_mission(session: Session, project: Project) -> None:
+    project.status = ProjectStatus.ARCHIVED
+    with pytest.raises(GuardFailedError, match="archived"):
+        create_mission(session, project, "Add a health endpoint")
+    assert session.scalars(select(Mission)).all() == []

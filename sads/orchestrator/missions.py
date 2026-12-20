@@ -14,7 +14,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sads.core.enums import ApprovalKind, ApprovalStatus, MissionStatus, TaskKind, TaskState
+from sads.core.enums import (
+    ApprovalKind,
+    ApprovalStatus,
+    MissionStatus,
+    ProjectStatus,
+    TaskKind,
+    TaskState,
+)
 from sads.core.errors import GuardFailedError, SADSError
 from sads.db.models import Approval, Mission, Project, Task, TaskDependency
 from sads.db.types import utcnow
@@ -73,6 +80,10 @@ class TaskPlan(BaseModel):
 
 
 def create_mission(session: Session, project: Project, goal: str) -> Mission:
+    if project.status is not ProjectStatus.ACTIVE:
+        # The scheduler never runs tasks of an archived project: refuse rather than
+        # create a mission that would wait forever.
+        raise GuardFailedError(f"project '{project.name}' is archived; it takes no new missions")
     goal = goal.strip()
     if len(goal) < 5:
         raise PlanError("a mission goal needs at least a short sentence")
