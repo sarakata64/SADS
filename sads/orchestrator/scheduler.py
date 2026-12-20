@@ -35,9 +35,10 @@ from sads.core.errors import (
     IllegalTransitionError,
 )
 from sads.core.logging import get_logger
-from sads.db.models import Mission, Project, Task, TaskDependency
+from sads.db.models import Mission, Project, SchedulerHeartbeat, Task, TaskDependency
 from sads.db.session import write_session
 from sads.db.types import utcnow
+from sads.knowledge.store import capture_lesson
 from sads.orchestrator.missions import refresh_mission_status
 from sads.orchestrator.recovery import recover
 from sads.orchestrator.state_machine import TERMINAL, transition
@@ -163,6 +164,7 @@ class Scheduler:
     def maintenance(self) -> None:
         with write_session(self.sf) as session:
             now = self.clock()
+            self._beat(session, now)
             recover(session, now=now)
             self._wake_retries(session, now)
             self._promote(session)
@@ -171,6 +173,22 @@ class Scheduler:
             ):
                 refresh_mission_status(session, mission)
             session.commit()
+
+    def _beat(self, session: Session, now: datetime) -> None:
+        """Record that this scheduler is alive (read by ``/health``)."""
+        beat = session.get(SchedulerHeartbeat, self.worker_id)
+        if beat is None:
+            parts = self.worker_id.split("|")  # host|pid|start|nonce
+            host, pid = parts[0], parts[1] if len(parts) > 1 else ""
+            beat = SchedulerHeartbeat(
+                worker_id=self.worker_id,
+                host=host[:100],
+                pid=int(pid) if pid.isdigit() else 0,
+                started_at=now,
+            )
+            session.add(beat)
+        beat.seen_at = now
+        beat.active = self.active
 
     def acquire(self) -> Lease | None:
         with write_session(self.sf) as session:
@@ -257,6 +275,13 @@ class Scheduler:
                     transition(
                         session, task, outcome.next_state, actor=lease.owner, reason=outcome.detail
                     )
+                    if (
+                        task.state is S.DONE
+                        and task.last_error
+                        and not task.last_error.startswith("interrupted")
+                    ):
+                        # Succeeded after a real failure: keep what was learned.
+                        capture_lesson(session, task, task.last_error)
                 except (GuardFailedError, IllegalTransitionError) as exc:
                     # Guards run before any change, so the session is still clean.
                     self._fail(session, task, f"stage result refused: {exc}", actor=lease.owner)

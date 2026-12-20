@@ -319,3 +319,71 @@ def audit_verify() -> None:
         err=True,
     )
     raise typer.Exit(code=2)
+
+
+# --- knowledge and metrics ------------------------------------------------------------
+
+knowledge_app = typer.Typer(help="Knowledge base.", no_args_is_help=True)
+
+
+@knowledge_app.command("search")
+def knowledge_search(
+    query: str,
+    project: Annotated[str | None, typer.Option(help="Also search this project.")] = None,
+    limit: int = 10,
+) -> None:
+    """Search global knowledge and, with --project, that project's knowledge."""
+    with _db() as (session, _):
+        hits = services.search_knowledge(session, query, project, limit)
+        if not hits:
+            typer.echo("no match")
+        for hit in hits:
+            typer.echo(f"{hit.doc.id}  [{hit.doc.scope}] {hit.doc.title}")
+            typer.echo(f"    {hit.snippet}")
+
+
+@knowledge_app.command("list")
+def knowledge_list(project: Annotated[str | None, typer.Option()] = None) -> None:
+    with _db() as (session, _):
+        for doc in services.list_knowledge(session, project):
+            typer.echo(f"{doc.id}  {doc.scope:<40} {doc.kind:<6} {doc.source:<9} {doc.title}")
+
+
+@knowledge_app.command("reindex")
+def knowledge_reindex(
+    project: Annotated[str | None, typer.Option(help="Project; default: global.")] = None,
+) -> None:
+    """Re-index committed .sads/knowledge (a project) or SADS's global knowledge."""
+    with _db(write=True) as (session, _):
+        report = services.reindex_knowledge(session, project)
+        session.commit()
+    typer.echo(
+        f"added {report.added}, updated {report.updated}, removed {report.removed}, "
+        f"unchanged {report.unchanged}"
+    )
+
+
+@knowledge_app.command("promote")
+def knowledge_promote(doc_id: str) -> None:
+    """Request promotion of a project entry to global knowledge (needs approval)."""
+    with _db(write=True) as (session, settings):
+        approval = services.promote_knowledge(session, settings, doc_id)
+        session.commit()
+    typer.echo(f"approval requested: {approval.id}; approve it with 'sads approval approve'")
+
+
+def metrics_command(days: Annotated[int, typer.Option(min=1, max=365)] = 7) -> None:
+    """Run success rates, durations, gate pass rates and queue depth."""
+    with _db() as (session, _):
+        m = services.metrics(session, days)
+    typer.echo(f"since {m.since:%Y-%m-%d %H:%M} UTC")
+    typer.echo("queue: " + ", ".join(f"{k}={v}" for k, v in m.queue.items()))
+    for r in m.runs:
+        rate = "-" if r.success_rate is None else f"{r.success_rate:.0%}"
+        avg = "-" if r.avg_duration_s is None else f"{r.avg_duration_s:.1f}s"
+        typer.echo(
+            f"run  {r.role:<20} {r.provider_id}/{r.model:<20} n={r.runs} ok={rate} avg={avg}"
+        )
+    for g in m.gates:
+        rate = "-" if g.pass_rate is None else f"{g.pass_rate:.0%}"
+        typer.echo(f"gate {g.gate:<20} n={g.runs} pass={rate} skipped={g.skipped}")

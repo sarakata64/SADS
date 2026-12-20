@@ -27,7 +27,28 @@ def health(ctx: Ctx) -> HealthOut:
         ok, detail = probe()
         checks[name] = Check(ok=ok, detail=detail)
     overall = "ok" if all(c.ok for c in checks.values()) else "degraded"
-    return HealthOut(status=overall, version=__version__, checks=checks)
+    return HealthOut(status=overall, version=__version__, checks=checks, services=_services(ctx))
+
+
+def _services(ctx: AppContext) -> dict[str, Check]:
+    from sads.monitoring.metrics import provider_status, scheduler_status
+    from sads.providers.config import load_providers
+
+    services: dict[str, Check] = {}
+    try:
+        with ctx.session_factory() as s:
+            sched = scheduler_status(s)
+            services["scheduler"] = Check(ok=sched.ok, detail=sched.detail)
+            try:
+                ids = list(load_providers(ctx.settings.home).providers)
+            except Exception as exc:  # report a broken providers.yaml, do not fail
+                services["providers"] = Check(ok=False, detail=f"{type(exc).__name__}: {exc}")
+                ids = []
+            for pid, check in provider_status(s, ids).items():
+                services[f"provider:{pid}"] = Check(ok=check.ok, detail=check.detail)
+    except Exception as exc:  # health must report, never raise
+        services["scheduler"] = Check(ok=False, detail=f"{type(exc).__name__}: {exc}")
+    return services
 
 
 @router.get("/events", response_model=list[EventOut])

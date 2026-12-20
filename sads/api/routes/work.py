@@ -86,6 +86,7 @@ def show_project(ref: str, session: ReadSession) -> Project:
 def reload_project(ref: str, session: WriteSession) -> Project:
     project = get_project(session, ref)
     reload_project_config(session, project)
+    services.reindex_knowledge(session, project.id)
     session.commit()
     return project
 

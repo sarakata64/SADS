@@ -380,22 +380,30 @@ The body is a provider-neutral prompt.
 
 ## 12. Knowledge
 
-- **Project knowledge** is Markdown in the project repo under `.sads/knowledge/`. It is indexed with `scope=project:<id>`.
-- **Global knowledge** lives in `knowledge/global/` in SADS. Project knowledge is promoted to global **only** through an approved request.
-- **Retrieval** always filters on `scope IN (project:<current>, global)`. Tests assert there is no cross-project leakage.
-- **Lessons** are captured from failure → fix sequences and can be edited by humans.
+Implemented in `sads.knowledge.store`; entries live in `knowledge_docs`, with an SQLite FTS5 index (`knowledge_fts`, migration 0006).
+
+- **Scopes.** Each entry is `project:<id>` or `global`. Every search runs `... MATCH :q AND scope IN (:global, :project)` in one static SQL statement. User text is turned into quoted terms, so FTS syntax such as `scope:`, `NEAR` or `OR` cannot widen the query. Tests assert that no search, listing, API call or agent prompt of one project shows another project's knowledge.
+- **Sources:**
+  - `repo`: Markdown committed under `.sads/knowledge/` on the project's default branch. It is read with `git show`, so uncommitted files and other branches are never indexed. A project is indexed when it is added or reloaded, and by `sads knowledge reindex --project`.
+  - `global`: Markdown shipped in `knowledge/global/` (README excluded). It is indexed at `sads init` and by `sads knowledge reindex`.
+  - `captured`: a **lesson**, written when a task reaches `DONE` after a real failure (not an interruption). It records what failed, from the last error, and what worked, from the handoff. There is one lesson per task.
+  - `promoted`: a global copy of a project entry.
+- **Use by agents.** At dispatch, the three most relevant entries for the task's title and spec, within its scope, are added to the task prompt under "Relevant knowledge" (at most 6,000 characters).
+- **Human control.** Lessons and promoted entries can be edited (API, CLI, dashboard). Repository and shipped entries are edited in their files, then re-indexed. **Promotion** to global creates a `knowledge_promote` approval naming the entry's content hash. Approval copies exactly that content; if the entry changed after the request, the approval is refused and stays pending.
+- Promoted entries are stored in the database (`SADS_HOME`), never written into the SADS repository.
 
 ---
 
 ## 13. Monitoring
 
-- **Logs.** Structured JSON logs in `SADS_HOME/logs/{application,agents,providers,security}`, plus one transcript per run.
-- **Metrics:**
-  - run duration and success rate per role/provider/model;
-  - gate pass rates;
-  - tokens and cost per project/provider/day;
-  - queue depth.
-- **`/health`** reports DB, scheduler, disk and per-provider health.
+- **Logs.** Structured JSON logs in `SADS_HOME/logs/{application,agents,providers,security}`, plus one transcript per run and one log per gate run.
+- **Metrics** (`sads.monitoring.metrics`, `GET /metrics`, `sads metrics`) are computed on request from recorded facts:
+  - per role/provider/model: runs, successes and failures, success rate over finished runs, average duration;
+  - per gate: runs, pass, fail and skip counts, pass rate;
+  - queue depth (`pending`, `ready`, `retry_wait`) and tasks by state;
+  - tokens and cost per day and model (`GET /costs`, section 14).
+- **Scheduler heartbeats.** Each scheduler writes `scheduler_heartbeats` on every maintenance round. A scheduler not seen for 60 s is reported as stopped, with its pid.
+- **`/health`.** `status` and `checks` (database, schema, disk) describe what the API itself needs. `services` reports the scheduler and each configured provider (latest live verification, plus runs over the last hour; all-failure is flagged) without changing `status`: a stopped scheduler is information, not an API fault. A broken `providers.yaml` is reported there too.
 
 ---
 
@@ -416,10 +424,11 @@ A React + TypeScript single-page app in `dashboard/`, built with Vite into `dash
   - Costs: per day and model; estimates are flagged.
   - Approvals: a preview of what approval allows (the exact command, or the diff a delivery applies), then approve or reject with a reason.
   - Providers: models, capabilities, verification status, live test after a cost warning. Providers are edited in `providers.yaml`.
+  - Knowledge: scope selector (global only, or one project plus global), search, read-only view of file-based entries, editing of lessons, promotion requests, re-indexing.
+  - Monitoring: services (scheduler, providers), queue, run and gate statistics.
   - Settings: language, version, disconnect.
 - **Observation API** used by the pages: `GET /runs`, `/runs/{id}`, `/runs/{id}/transcript`, `/gates`, `/gates/{id}/log`, `/audit`, `/costs`, `/approvals/{id}/preview`. Transcripts and logs are served only from inside `SADS_HOME`, whatever path a row holds.
 - **Languages.** English and French. The French dictionary is type-checked against the English one, so a missing key fails the build. The choice is remembered in `localStorage`.
-- **Knowledge page:** phase 8.
 
 ---
 

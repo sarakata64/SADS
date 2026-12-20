@@ -25,11 +25,15 @@ def git(repo: Path, *args: str) -> str:
     return out.stdout.strip()
 
 
-def make_repo(path: Path) -> Path:
+def make_repo(path: Path, knowledge: dict[str, str] | None = None) -> Path:
     path.mkdir(parents=True)
     git(path, "init", "-q", "-b", "main")
     (path / "README.md").write_text("# shop\n", encoding="utf-8")
     (path / "app.py").write_text("PRICE = 10\n", encoding="utf-8")
+    for name, body in (knowledge or {}).items():
+        target = path / ".sads" / "knowledge" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body, encoding="utf-8")
     git(path, "add", "-A")
     git(path, "commit", "-q", "-m", "initial")
     return path
@@ -48,6 +52,7 @@ def seed(home: Path) -> None:
     from sads.db.migrate import upgrade
     from sads.db.models import Approval, GateResult, Run, Task
     from sads.db.session import create_db_engine, create_session_factory, write_session
+    from sads.knowledge.store import capture_lesson, index_global
     from sads.orchestrator.state_machine import transition
     from sads.providers.config import ModelSpec, ProvidersFile, ProviderSpec, save_providers
     from sads.providers.types import Capability
@@ -56,7 +61,14 @@ def seed(home: Path) -> None:
     settings = Settings()
     settings.ensure_dirs()
     upgrade(settings.effective_database_url)
-    repo = make_repo(home.parent / "repos" / "shop")
+    repo = make_repo(
+        home.parent / "repos" / "shop",
+        {"pricing.md": "# Pricing rules\n\nPrices include VAT and are rounded to the cent.\n"},
+    )
+    other_repo = make_repo(
+        home.parent / "repos" / "warehouse",
+        {"stock.md": "# Warehouse stock plan\n\nPrices for suppliers are confidential.\n"},
+    )
     branch = "sads/integration/e2e"
     git(repo, "switch", "-q", "-c", branch)
     (repo / "app.py").write_text("PRICE = 12\n", encoding="utf-8")
@@ -74,6 +86,14 @@ def seed(home: Path) -> None:
             config={"name": "shop", "gates": {"unit": {"command": ["pytest"]}}},
             write_config=False,
         )
+        services.add_project(
+            s,
+            settings,
+            str(other_repo),
+            config={"name": "warehouse", "gates": {"unit": {"command": ["pytest"]}}},
+            write_config=False,
+        )
+        index_global(s)
         mission = services.create_mission(s, project.id, "Raise prices by 20 percent")
         plan = {
             "tasks": [
@@ -99,6 +119,8 @@ def seed(home: Path) -> None:
         for state in (TaskState.READY, TaskState.RUNNING, TaskState.FAILED, TaskState.NEEDS_HUMAN):
             transition(s, api_task, state, actor="sads:scheduler", reason="e2e")
         api_task.last_error = "quality gates did not pass: gate 'unit' failed (exit code 1)"
+        api_task.handoff = "Rounded prices with Decimal."
+        capture_lesson(s, api_task, "gate 'unit' failed: 0.1 + 0.2 != 0.3")
         transition(s, audit_task, TaskState.READY, actor="sads:scheduler")
         transition(s, audit_task, TaskState.RUNNING, actor="sads:scheduler")
 

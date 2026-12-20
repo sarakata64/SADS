@@ -18,13 +18,23 @@ app.add_typer(token_app, name="token")
 
 
 def _register_work_commands() -> None:
-    from sads.cli_work import approval_app, audit_app, mission_app, project_app, task_app
+    from sads.cli_work import (
+        approval_app,
+        audit_app,
+        knowledge_app,
+        metrics_command,
+        mission_app,
+        project_app,
+        task_app,
+    )
 
     app.add_typer(project_app, name="project")
     app.add_typer(mission_app, name="mission")
     app.add_typer(task_app, name="task")
     app.add_typer(approval_app, name="approval")
     app.add_typer(audit_app, name="audit")
+    app.add_typer(knowledge_app, name="knowledge")
+    app.command("metrics")(metrics_command)
 
     from sads.cli_agents import plan_auto, provider_app, run_scheduler, secret_app
 
@@ -58,9 +68,23 @@ def init() -> None:
     settings.ensure_dirs()
     upgrade(settings.effective_database_url)
     load_or_create_api_token(settings)
+    _index_global_knowledge(settings)
     typer.echo(f"SADS home: {settings.home}")
     typer.echo(f"Database:  {settings.effective_database_url}")
     typer.echo("API token: ready (show it with 'sads token show')")
+
+
+def _index_global_knowledge(settings: Settings) -> None:
+    from sads.db.session import create_db_engine, create_session_factory, write_session
+    from sads.knowledge.store import index_global
+
+    engine = create_db_engine(settings.effective_database_url)
+    try:
+        with write_session(create_session_factory(engine)) as session:
+            index_global(session)
+            session.commit()
+    finally:
+        engine.dispose()
 
 
 @db_app.command("upgrade")

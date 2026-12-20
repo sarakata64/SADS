@@ -22,9 +22,12 @@ class Check(BaseModel):
 
 
 class HealthOut(BaseModel):
-    status: str
+    status: str  # from ``checks`` only: what the API itself needs
     version: str
     checks: dict[str, Check]
+    # Scheduler and providers: reported, but a stopped scheduler does not make the API
+    # unhealthy.
+    services: dict[str, Check] = Field(default_factory=dict)
 
 
 class EventOut(BaseModel):
@@ -274,3 +277,65 @@ class ApprovalPreviewOut(BaseModel):
     stat: str = ""
     diff: str = ""
     diff_truncated: bool = False
+
+
+class RunStatsOut(BaseModel):
+    role: str
+    provider_id: str
+    model: str
+    runs: int
+    succeeded: int
+    failed: int
+    success_rate: float | None
+    avg_duration_s: float | None
+
+
+class GateStatsOut(BaseModel):
+    gate: str
+    runs: int
+    passed: int
+    failed: int
+    skipped: int
+    pass_rate: float | None
+
+
+class MetricsOut(BaseModel):
+    since: datetime
+    runs: list[RunStatsOut]
+    gates: list[GateStatsOut]
+    queue: dict[str, int]
+    tasks_by_state: dict[str, int]
+
+
+class KnowledgeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    scope: str
+    project_id: str | None
+    kind: str
+    source: str
+    path: str
+    title: str
+    body: str
+    task_id: str | None
+    promoted_from: str | None
+    edited_by: str | None
+    updated_at: datetime
+
+
+class KnowledgeHitOut(BaseModel):
+    doc: KnowledgeOut
+    snippet: str
+
+
+class KnowledgeEditIn(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    body: str = Field(max_length=100_000)
+
+
+class IndexOut(BaseModel):
+    added: int
+    updated: int
+    removed: int
+    unchanged: int

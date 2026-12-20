@@ -58,6 +58,10 @@ def decide_approval(
     approval.decided_by = actor
     approval.decided_at = utcnow()
     approval.reason = reason
+    if approve and approval.kind is ApprovalKind.KNOWLEDGE_PROMOTE:
+        from sads.knowledge.store import apply_promotion
+
+        apply_promotion(session, approval)  # raises (and nothing is decided) if stale
     append_audit(
         session,
         actor=actor,

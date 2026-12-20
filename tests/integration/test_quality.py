@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from sads.core.enums import ApprovalKind, ApprovalStatus, GateStatus, RunOutcome, TaskState
 from sads.core.settings import Settings
-from sads.db.models import Approval, Event, GateResult, Project, Run, Task
+from sads.db.models import Approval, Event, GateResult, KnowledgeDoc, Project, Run, Task
 from sads.db.session import write_session
 from sads.orchestrator.delivery import decide_approval
 from sads.orchestrator.dispatch import AgentServices, AgentStage, approved_commands
@@ -173,6 +173,11 @@ async def test_failing_gate_feeds_the_retry_then_review_approves(
     assert "gate 'unit' failed (exit code 1)" in prompts.author_prompts[1]
     # The reviewer saw the gate results of the exact commit it reviewed.
     assert "- unit: passed" in prompts.review_prompts[0]
+    # Succeeding after a real failure leaves a lesson in the project's knowledge.
+    with session_factory() as s:
+        (lesson,) = s.scalars(select(KnowledgeDoc).where(KnowledgeDoc.task_id == task.id)).all()
+        assert lesson.kind == "lesson" and lesson.scope == f"project:{demo.id}"
+        assert "gate 'unit' failed (exit code 1)" in lesson.body
 
 
 async def test_blocking_review_finding_fails_the_attempt(
@@ -229,6 +234,7 @@ async def test_single_model_review_is_marked_not_independent(
     assert started["independent_model"] is False
     with session_factory() as s:
         assert s.get_one(Task, task.id).state is S.DONE
+        assert s.scalars(select(KnowledgeDoc)).all() == []  # first-try success: no lesson
 
 
 def test_pick_reviewer() -> None:

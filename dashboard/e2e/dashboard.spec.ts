@@ -173,3 +173,55 @@ test("disconnecting forgets the token", async ({ page }) => {
   await page.reload();
   await expect(page.getByLabel("API token")).toBeVisible();
 });
+
+test("knowledge stays within the selected project and lessons can be edited", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Knowledge", exact: true }).click();
+  const list = page.getByTestId("knowledge-list");
+  // Global only: shipped knowledge, no project entries.
+  await expect(list).toContainText("Handling secrets in code and tests");
+  await expect(list).not.toContainText("Pricing rules");
+  await expect(list).not.toContainText("Warehouse stock plan");
+
+  await page.getByLabel("Project").selectOption({ label: "shop" });
+  await expect(list).toContainText("Pricing rules");
+  await expect(list).toContainText("Lesson: Update the price API");
+  await expect(list).not.toContainText("Warehouse stock plan");
+
+  // The word "prices" is in both projects' documents; only shop's is found.
+  await page.getByLabel("Words to look for").fill("prices");
+  await page.getByRole("button", { name: "Search" }).click();
+  await expect(list).toContainText("Pricing rules");
+  await expect(list).not.toContainText("Warehouse");
+
+  await list.getByText("Pricing rules").click();
+  await expect(page.getByText("This entry comes from files (repo)")).toBeVisible();
+  await expect(page.getByLabel("knowledge-body")).toContainText("rounded to the cent");
+
+  await page.getByLabel("Words to look for").fill("");
+  await page.getByRole("button", { name: "Search" }).click();
+  await list.getByText("Lesson: Update the price API").click();
+  await expect(page.getByLabel("Content")).toHaveValue(/0\.1 \+ 0\.2 != 0\.3/);
+  await page.getByLabel("Title", { exact: true }).fill("Round money with Decimal");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByTestId("knowledge-message")).toHaveText("Saved.");
+  await expect(list).toContainText("Round money with Decimal");
+
+  await page.getByRole("button", { name: "Request promotion to global" }).click();
+  await expect(page.getByTestId("knowledge-message")).toContainText("Promotion requested");
+  await page.getByRole("link", { name: "Approvals" }).click();
+  await expect(page.getByTestId("pending-approvals")).toContainText("knowledge_promote");
+});
+
+test("monitoring shows services, queue and statistics", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Monitoring" }).click();
+  const services = page.getByTestId("services");
+  await expect(services).toContainText("scheduler");
+  await expect(services).toContainText("sads run");
+  await expect(services).toContainText("provider:local-llm");
+  await expect(page.getByTestId("queue")).toContainText("pending");
+  await expect(page.getByTestId("run-stats")).toContainText("backend-engineer");
+  await expect(page.getByTestId("gate-stats")).toContainText("unit");
+  await expect(page.getByTestId("gate-stats")).toContainText("0%");
+});

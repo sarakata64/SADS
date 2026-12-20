@@ -40,6 +40,7 @@ from sads.db.models import (
 )
 from sads.db.session import write_session
 from sads.db.types import utcnow
+from sads.knowledge.store import knowledge_for_prompt
 from sads.orchestrator.events import EventBus, EventMessage, record_event
 from sads.orchestrator.scheduler import Lease, StageOutcome
 from sads.projects.config import ProjectConfig
@@ -174,7 +175,10 @@ def build_system_prompt(role: Role, config: ProjectConfig) -> str:
 
 
 def build_task_prompt(
-    task: Task, handoffs: list[tuple[str, str]], conflicts: list[str] | None = None
+    task: Task,
+    handoffs: list[tuple[str, str]],
+    conflicts: list[str] | None = None,
+    knowledge: list[tuple[str, str]] | None = None,
 ) -> str:
     lines = [f"# Task: {task.title}", "", task.spec.strip() or "(no further specification)"]
     if task.acceptance_criteria:
@@ -198,6 +202,14 @@ def build_task_prompt(
     for title, summary in handoffs:
         if summary.strip():
             lines += ["", f"## Output of prerequisite task: {title}", summary.strip()[:4000]]
+    if knowledge:
+        lines += [
+            "",
+            "## Relevant knowledge (from this project and SADS's shared knowledge)",
+            "Use it where it applies; the task and the code take precedence.",
+        ]
+        for title, excerpt in knowledge:
+            lines += ["", f"### {title}", excerpt.strip()]
     return "\n".join(lines)
 
 
@@ -317,6 +329,7 @@ class AgentStage:
                     .where(TaskDependency.task_id == task.id)
                 )
             ]
+            knowledge = knowledge_for_prompt(s, task)
             repo = Path(project.repo_path)
             integration_branch = None
             if mission is not None:
@@ -384,7 +397,7 @@ class AgentStage:
                 model=candidate.model,
                 workspace=worktree.path,
                 system_prompt=build_system_prompt(role, config),
-                task_prompt=build_task_prompt(task, handoffs, conflicts),
+                task_prompt=build_task_prompt(task, handoffs, conflicts, knowledge),
                 policy=policy,
                 policy_path=policy_path,
                 transcript_path=transcript,

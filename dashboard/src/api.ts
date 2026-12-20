@@ -14,6 +14,56 @@ export interface Health {
   status: string;
   version: string;
   checks: Record<string, Check>;
+  services: Record<string, Check>;
+}
+export interface KnowledgeDoc {
+  id: string;
+  scope: string;
+  project_id: string | null;
+  kind: string;
+  source: string;
+  path: string;
+  title: string;
+  body: string;
+  task_id: string | null;
+  promoted_from: string | null;
+  edited_by: string | null;
+  updated_at: string;
+}
+export interface KnowledgeHit {
+  doc: KnowledgeDoc;
+  snippet: string;
+}
+export interface IndexReport {
+  added: number;
+  updated: number;
+  removed: number;
+  unchanged: number;
+}
+export interface RunStats {
+  role: string;
+  provider_id: string;
+  model: string;
+  runs: number;
+  succeeded: number;
+  failed: number;
+  success_rate: number | null;
+  avg_duration_s: number | null;
+}
+export interface GateStats {
+  gate: string;
+  runs: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  pass_rate: number | null;
+}
+export interface Metrics {
+  since: string;
+  runs: RunStats[];
+  gates: GateStats[];
+  queue: Record<string, number>;
+  tasks_by_state: Record<string, number>;
 }
 export interface Project {
   id: string;
@@ -290,6 +340,16 @@ export const api = {
       `/providers/${encodeURIComponent(provider)}/models/${encodeURIComponent(model)}/test`,
     ),
   events: (after = 0, limit = 50) => request<Event[]>("GET", `/events${q({ after, limit })}`),
+  knowledge: (project?: string) => request<KnowledgeDoc[]>("GET", `/knowledge${q({ project })}`),
+  searchKnowledge: (query: string, project?: string) =>
+    request<KnowledgeHit[]>("GET", `/knowledge/search${q({ q: query, project })}`),
+  knowledgeDoc: (id: string) => request<KnowledgeDoc>("GET", `/knowledge/${id}`),
+  editKnowledge: (id: string, title: string, body: string) =>
+    request<KnowledgeDoc>("PUT", `/knowledge/${id}`, { title, body }),
+  promoteKnowledge: (id: string) => request<Approval>("POST", `/knowledge/${id}/promote`),
+  reindexKnowledge: (project?: string) =>
+    request<IndexReport>("POST", `/knowledge/reindex${q({ project })}`),
+  metrics: (days = 7) => request<Metrics>("GET", `/metrics${q({ days })}`),
 };
 
 /** Live events over the WebSocket. Authenticates with the first message and resumes

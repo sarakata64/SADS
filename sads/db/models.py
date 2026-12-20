@@ -287,3 +287,49 @@ class Event(Base):
     topic: Mapped[str] = mapped_column(String(100), index=True)
     project_id: Mapped[str | None] = mapped_column(String(32), default=None, index=True)
     payload: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class KnowledgeDoc(TimestampMixin, Base):
+    """One knowledge entry. ``scope`` is ``project:<id>`` or ``global``; retrieval always
+    filters on it. Full-text search uses the FTS5 table ``knowledge_fts`` (migration
+    0006), kept in step by ``sads.knowledge.store``."""
+
+    __tablename__ = "knowledge_docs"
+    __table_args__ = (Index("ix_knowledge_scope_source_path", "scope", "source", "path"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    scope: Mapped[str] = mapped_column(String(64), index=True)
+    project_id: Mapped[str | None] = mapped_column(
+        ForeignKey("projects.id"), default=None, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(16), default="doc")  # doc | lesson
+    source: Mapped[str] = mapped_column(String(16))  # repo | global | captured | promoted
+    path: Mapped[str] = mapped_column(String(500), default="")
+    title: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str] = mapped_column(Text, default="")
+    sha: Mapped[str] = mapped_column(String(64), default="")
+    task_id: Mapped[str | None] = mapped_column(String(32), default=None)
+    promoted_from: Mapped[str | None] = mapped_column(String(32), default=None)
+    edited_by: Mapped[str | None] = mapped_column(String(100), default=None)
+
+
+class SchedulerHeartbeat(Base):
+    """Last sign of life of each scheduler process (written on every maintenance round)."""
+
+    __tablename__ = "scheduler_heartbeats"
+
+    worker_id: Mapped[str] = mapped_column(String(200), primary_key=True)
+    host: Mapped[str] = mapped_column(String(100), default="")
+    pid: Mapped[int] = mapped_column(Integer, default=0)
+    started_at: Mapped[datetime] = mapped_column(default=utcnow)
+    seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    active: Mapped[int] = mapped_column(Integer, default=0)
+
+
+# Tables created by raw SQL in migrations (FTS5 and its shadow tables): autogenerate
+# must not try to drop them.
+RAW_TABLE_PREFIXES = ("knowledge_fts",)
+
+
+def include_in_autogenerate(name: str | None, type_: str, _parent: object) -> bool:
+    return not (type_ == "table" and name is not None and name.startswith(RAW_TABLE_PREFIXES))

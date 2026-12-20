@@ -57,6 +57,9 @@ def add_project(
     project = register_project(session, repo, parsed, forbidden_roots=settings.protected_roots)
     if config is not None and write_config:
         write_project_config(repo, parsed)
+    from sads.knowledge.store import index_project
+
+    index_project(session, project)  # committed .sads/knowledge, if any
     return project
 
 
@@ -190,3 +193,68 @@ def verify_audit(session: Session) -> Any:
     from sads.security.audit import verify_chain
 
     return verify_chain(session)
+
+
+# --- knowledge -------------------------------------------------------------------------
+
+
+def reindex_knowledge(session: Session, project_ref: str | None) -> Any:
+    """Re-index one project's committed knowledge, or SADS's shipped global knowledge."""
+    from sads.knowledge.store import index_global, index_project
+
+    if project_ref is None:
+        return index_global(session)
+    return index_project(session, get_project(session, project_ref))
+
+
+def search_knowledge(
+    session: Session, query: str, project_ref: str | None, limit: int = 10
+) -> list[Any]:
+    from sads.knowledge.store import search
+
+    project_id = get_project(session, project_ref).id if project_ref else None
+    return search(session, query, project_id=project_id, limit=limit)
+
+
+def list_knowledge(session: Session, project_ref: str | None) -> list[Any]:
+    """Global entries, plus one project's entries when given. Never another project's."""
+    from sads.db.models import KnowledgeDoc
+    from sads.knowledge.store import GLOBAL, project_scope
+
+    scopes = [GLOBAL]
+    if project_ref:
+        scopes.append(project_scope(get_project(session, project_ref).id))
+    stmt = (
+        select(KnowledgeDoc)
+        .where(KnowledgeDoc.scope.in_(scopes))
+        .order_by(KnowledgeDoc.scope, KnowledgeDoc.kind, KnowledgeDoc.title)
+        .limit(500)
+    )
+    return list(session.scalars(stmt))
+
+
+def get_knowledge(session: Session, doc_id: str) -> Any:
+    from sads.db.models import KnowledgeDoc
+
+    doc = session.get(KnowledgeDoc, doc_id)
+    if doc is None:
+        raise NotFoundError(f"no knowledge entry '{doc_id}'")
+    return doc
+
+
+def edit_knowledge(session: Session, settings: Settings, doc_id: str, title: str, body: str) -> Any:
+    from sads.knowledge.store import edit
+
+    return edit(session, doc_id, title=title, body=body, actor=settings.human_actor)
+
+
+def promote_knowledge(session: Session, settings: Settings, doc_id: str) -> Approval:
+    from sads.knowledge.store import request_promotion
+
+    return request_promotion(session, doc_id, actor=settings.human_actor)
+
+
+def metrics(session: Session, days: int = 7) -> Any:
+    from sads.monitoring.metrics import compute
+
+    return compute(session, days=days)

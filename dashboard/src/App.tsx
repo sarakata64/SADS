@@ -3,7 +3,9 @@ import { type Event, checkToken, getToken, setToken, subscribe } from "./api";
 import { I18nContext, type Lang, type MessageKey, initialLang, translate, useI18n } from "./i18n";
 import { Approvals } from "./pages/Approvals";
 import { Costs } from "./pages/Costs";
+import { Knowledge } from "./pages/Knowledge";
 import { Missions } from "./pages/Missions";
+import { Monitoring } from "./pages/Monitoring";
 import { Overview } from "./pages/Overview";
 import { Projects } from "./pages/Projects";
 import { Providers } from "./pages/Providers";
@@ -23,6 +25,8 @@ const PAGES: { path: string; key: MessageKey }[] = [
   { path: "security", key: "nav.security" },
   { path: "costs", key: "nav.costs" },
   { path: "approvals", key: "nav.approvals" },
+  { path: "knowledge", key: "nav.knowledge" },
+  { path: "monitoring", key: "nav.monitoring" },
   { path: "providers", key: "nav.providers" },
   { path: "settings", key: "nav.settings" },
 ];
@@ -166,6 +170,8 @@ function Shell() {
           {page === "security" && <Security />}
           {page === "costs" && <Costs />}
           {page === "approvals" && <Approvals />}
+          {page === "knowledge" && <Knowledge />}
+          {page === "monitoring" && <Monitoring />}
           {page === "providers" && <Providers />}
           {page === "settings" && <Settings />}
         </main>

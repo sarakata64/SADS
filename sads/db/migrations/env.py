@@ -3,7 +3,7 @@ from __future__ import annotations
 from alembic import context
 from sqlalchemy.engine import Connection
 
-from sads.db.models import Base
+from sads.db.models import Base, include_in_autogenerate
 from sads.db.session import create_db_engine
 
 config = context.config
@@ -16,6 +16,7 @@ def _run(connection: Connection) -> None:
         target_metadata=target_metadata,
         render_as_batch=True,  # SQLite cannot ALTER most things in place
         compare_type=True,
+        include_name=include_in_autogenerate,
     )
     with context.begin_transaction():
         context.run_migrations()

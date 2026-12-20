@@ -11,13 +11,14 @@ from sads.core.enums import TaskState
 from sads.core.errors import DirectStateMutationError
 from sads.core.settings import Settings
 from sads.db.migrate import current_revision, head_revision, upgrade
-from sads.db.models import Base, Event, Project, Task, TaskDependency
+from sads.db.models import Base, Event, Project, Task, TaskDependency, include_in_autogenerate
 from tests.conftest import make_task
 
 
 def test_migrations_match_models(engine: Engine) -> None:
     with engine.connect() as conn:
-        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+        context = MigrationContext.configure(conn, opts={"include_name": include_in_autogenerate})
+        diff = compare_metadata(context, Base.metadata)
     assert diff == [], f"models and migrations drifted: {diff}"
 
 
