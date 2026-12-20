@@ -25,7 +25,8 @@ def test_catalogue() -> None:
     assert len(roles) == 20
     assert len(dispatchable_roles()) == 19
     assert not roles["master-orchestrator"].dispatchable
-    assert len(load_skills()) == 7
+    assert len(load_skills()) == 8
+    assert "static-website" in roles["frontend-engineer"].skills
     for name, role in roles.items():
         assert role.prompt.strip(), name
         assert set(role.skills) <= set(load_skills()), name

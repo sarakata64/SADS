@@ -101,7 +101,7 @@ API keys are references:
 - `env://OPENAI_API_KEY` reads an environment variable;
 - `secret://openai` reads the OS keychain (`sads secret set openai`).
 
-Then verify each model:
+Every field, and how SADS chooses a model, is explained in [Configuring providers](providers.md). Then verify each model:
 
 ```sh
 sads provider test <provider-id> --model <model>

@@ -116,7 +116,11 @@ def project_list() -> None:
 def project_show(ref: str) -> None:
     with _db() as (session, _):
         p = get_project(session, ref)
-        typer.echo(yaml.safe_dump({"id": p.id, "path": p.repo_path, **p.config}, sort_keys=False))
+        typer.echo(
+            yaml.safe_dump(
+                {"id": p.id, "path": p.repo_path, **p.config}, sort_keys=False, allow_unicode=True
+            )
+        )
 
 
 # --- missions --------------------------------------------------------------------------

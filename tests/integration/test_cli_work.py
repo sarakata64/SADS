@@ -57,3 +57,20 @@ def test_cli_reports_domain_errors_cleanly() -> None:
     result = runner.invoke(app, ["mission", "create", "missing-project", "Some goal here"])
     assert result.exit_code == 1
     assert result.output.startswith("error: no project")
+
+
+def test_project_show_prints_accented_text_as_is(tmp_path: Path) -> None:
+    config = {
+        "version": 1,
+        "name": "site",
+        "instructions": "Site vitrine en français, à Lyon.",
+        "gates": {"check": {"command": ["python", "-c", "pass"]}},
+    }
+    repo = make_git_repo(
+        tmp_path / "site", {"README.md": "# site\n", ".sads/project.yaml": yaml.safe_dump(config)}
+    )
+    run("init")
+    run("project", "add", str(repo))
+    shown = run("project", "show", "site")
+    assert "Site vitrine en français, à Lyon." in shown
+    assert "\\xE7" not in shown
