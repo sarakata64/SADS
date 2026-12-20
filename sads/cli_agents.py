@@ -190,7 +190,10 @@ def plan_auto(mission_id: str) -> None:
 
 
 def run_scheduler(
-    max_concurrency: Annotated[int, typer.Option(min=1, max=16)] = 2,
+    max_concurrency: Annotated[
+        int | None,
+        typer.Option(min=1, max=64, help="Tasks run at once (default: SADS_MAX_CONCURRENCY, 2)."),
+    ] = None,
     retry_base_seconds: Annotated[
         float, typer.Option(min=0, max=3600, help="First retry delay; doubles per attempt.")
     ] = 30.0,
@@ -221,7 +224,10 @@ def run_scheduler(
             TaskState.REVIEW: ReviewStage(services),
             TaskState.INTEGRATING: IntegrationStage(services),
         },
-        SchedulerConfig(max_concurrency=max_concurrency, retry_base_seconds=retry_base_seconds),
+        SchedulerConfig(
+            max_concurrency=max_concurrency or settings.max_concurrency,
+            retry_base_seconds=retry_base_seconds,
+        ),
     )
 
     async def main() -> None:
@@ -230,7 +236,10 @@ def run_scheduler(
         for sig in (signal.SIGINT, signal.SIGTERM):
             with contextlib.suppress(NotImplementedError, RuntimeError):
                 loop.add_signal_handler(sig, stop.set)
-        typer.echo(f"scheduler {scheduler.worker_id} running; Ctrl+C to stop")
+        typer.echo(
+            f"scheduler {scheduler.worker_id} running "
+            f"(up to {scheduler.config.max_concurrency} tasks at once); Ctrl+C to stop"
+        )
         try:
             await scheduler.run_forever(stop)
         finally:

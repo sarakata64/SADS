@@ -52,6 +52,7 @@ npm run test:e2e       # end-to-end tests against a real, throwaway SADS backend
 
 - [Installation](docs/installation.md)
 - [User guide](docs/user-guide.md)
+- [Configuration reference](docs/configuration.md): every setting in one page
 - [Configuring providers](docs/providers.md): models, ranks, capabilities, budgets, routing
 - [Agents, skills and prompts](docs/agents.md): the 20 roles, skills, and exactly what an agent receives
 - [HTTP API](docs/api.md) and its [OpenAPI document](docs/api/openapi.json)

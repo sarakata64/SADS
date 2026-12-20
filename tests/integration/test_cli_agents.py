@@ -84,3 +84,41 @@ def test_mission_plan_auto(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     output = run("mission", "plan-auto", mission_id)
     assert "backend-engineer" in output and "sads mission approve" in output
     assert '"status": "awaiting_plan_approval"' in run("mission", "show", mission_id)
+
+
+@pytest.mark.parametrize(
+    ("env", "args", "expected"), [("5", [], 5), ("5", ["--max-concurrency", "3"], 3)]
+)
+def test_run_takes_concurrency_from_settings_unless_given(
+    tmp_path: Path, env: str, args: list[str], expected: int
+) -> None:
+    import os
+    import subprocess
+    import sys
+
+    environ = {k: v for k, v in os.environ.items() if not k.startswith("SADS_")}
+    environ.update(SADS_HOME=str(tmp_path / "home"), SADS_MAX_CONCURRENCY=env, PYTHONUTF8="1")
+    subprocess.run(
+        [sys.executable, "-m", "sads.cli", "init"],
+        env=environ,
+        check=True,
+        capture_output=True,
+        cwd=tmp_path,
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "sads.cli", "run", *args],
+        env=environ,
+        cwd=tmp_path,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    try:
+        assert proc.stdout is not None
+        line = proc.stdout.readline()
+    finally:
+        proc.kill()
+        proc.wait(timeout=30)
+        if proc.stdout:
+            proc.stdout.close()
+    assert f"(up to {expected} tasks at once)" in line, line
