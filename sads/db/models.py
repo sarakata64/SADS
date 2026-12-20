@@ -1,0 +1,245 @@
+"""ORM models: the persistent source of truth for SADS.
+
+Rule: ``Task.state`` is only ever changed through ``sads.orchestrator.state_machine``.
+A validator enforces it for persistent objects.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    Enum,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    inspect,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, validates
+
+from sads.core.enums import (
+    ApprovalKind,
+    ApprovalStatus,
+    AuditDecision,
+    Classification,
+    GateStatus,
+    MissionStatus,
+    ProjectStatus,
+    RunOutcome,
+    TaskKind,
+    TaskState,
+)
+from sads.core.errors import DirectStateMutationError
+from sads.db.types import UTCDateTime, utcnow
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex
+
+
+def _enum[E: StrEnum](enum_cls: type[E]) -> Enum:
+    """Store enums as their string values in a VARCHAR (portable, migration-friendly)."""
+    return Enum(
+        enum_cls,
+        native_enum=False,
+        create_constraint=False,
+        length=32,
+        values_callable=lambda members: [m.value for m in members],
+        validate_strings=True,
+    )
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {  # noqa: RUF012 (SQLAlchemy class-level config)
+        datetime: UTCDateTime(),
+        dict[str, Any]: JSON(),
+        list[str]: JSON(),
+    }
+
+
+class TimestampMixin:
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class Project(TimestampMixin, Base):
+    __tablename__ = "projects"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    repo_path: Mapped[str] = mapped_column(Text, unique=True)
+    default_branch: Mapped[str] = mapped_column(String(200), default="main")
+    protected_branches: Mapped[list[str]] = mapped_column(default=lambda: ["main", "master"])
+    classification: Mapped[Classification] = mapped_column(
+        _enum(Classification), default=Classification.INTERNAL
+    )
+    allowed_providers: Mapped[list[str] | None] = mapped_column(JSON, default=None)
+    budget: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    status: Mapped[ProjectStatus] = mapped_column(
+        _enum(ProjectStatus), default=ProjectStatus.ACTIVE
+    )
+
+
+class Mission(TimestampMixin, Base):
+    __tablename__ = "missions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    goal: Mapped[str] = mapped_column(Text)
+    status: Mapped[MissionStatus] = mapped_column(_enum(MissionStatus), default=MissionStatus.DRAFT)
+    provider_override: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    budget: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class Task(TimestampMixin, Base):
+    __tablename__ = "tasks"
+    __table_args__ = (
+        CheckConstraint("attempt >= 0", name="ck_tasks_attempt_nonneg"),
+        CheckConstraint("max_attempts >= 1", name="ck_tasks_max_attempts_pos"),
+        Index("ix_tasks_state_priority", "state", "priority"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    mission_id: Mapped[str | None] = mapped_column(ForeignKey("missions.id"), index=True)
+    role: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(300))
+    spec: Mapped[str] = mapped_column(Text, default="")
+    acceptance_criteria: Mapped[list[str]] = mapped_column(default=list)
+    kind: Mapped[TaskKind] = mapped_column(_enum(TaskKind), default=TaskKind.CODE)
+    priority: Mapped[int] = mapped_column(Integer, default=100)  # higher runs first
+    state: Mapped[TaskState] = mapped_column(_enum(TaskState), default=TaskState.PENDING)
+    attempt: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    timeout_s: Mapped[int] = mapped_column(Integer, default=3600)
+    required_capabilities: Mapped[list[str]] = mapped_column(default=list)
+    required_gates: Mapped[list[str]] = mapped_column(default=list)
+    branch: Mapped[str | None] = mapped_column(String(300), default=None)
+    worktree_path: Mapped[str | None] = mapped_column(Text, default=None)
+    head_commit: Mapped[str | None] = mapped_column(String(64), default=None)
+    lease_owner: Mapped[str | None] = mapped_column(String(100), default=None)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(default=None)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    __mapper_args__ = {"version_id_col": version}  # noqa: RUF012
+
+    # Set only by the state machine while it applies a transition.
+    _allow_state_change = False
+
+    @validates("state")
+    def _guard_state(self, _key: str, value: TaskState) -> TaskState:
+        if inspect(self).persistent and not self._allow_state_change:
+            raise DirectStateMutationError(
+                "Task.state must be changed through sads.orchestrator.state_machine.transition"
+            )
+        return value
+
+
+class TaskDependency(Base):
+    __tablename__ = "task_dependencies"
+    __table_args__ = (CheckConstraint("task_id != depends_on_id", name="ck_taskdep_no_self"),)
+
+    task_id: Mapped[str] = mapped_column(
+        ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True
+    )
+    depends_on_id: Mapped[str] = mapped_column(
+        ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+
+class Run(Base):
+    __tablename__ = "runs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), index=True)
+    provider_id: Mapped[str] = mapped_column(String(100))
+    model: Mapped[str] = mapped_column(String(200))
+    runtime: Mapped[str] = mapped_column(String(32))
+    session_id: Mapped[str | None] = mapped_column(String(64), default=None)
+    pid: Mapped[int | None] = mapped_column(Integer, default=None)
+    pid_create_time: Mapped[float | None] = mapped_column(Float, default=None)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(default=None)
+    started_at: Mapped[datetime] = mapped_column(default=utcnow)
+    ended_at: Mapped[datetime | None] = mapped_column(default=None)
+    exit_code: Mapped[int | None] = mapped_column(Integer, default=None)
+    tokens_in: Mapped[int] = mapped_column(Integer, default=0)
+    tokens_out: Mapped[int] = mapped_column(Integer, default=0)
+    cost_estimate: Mapped[float] = mapped_column(Float, default=0.0)
+    transcript_path: Mapped[str | None] = mapped_column(Text, default=None)
+    outcome: Mapped[RunOutcome] = mapped_column(_enum(RunOutcome), default=RunOutcome.RUNNING)
+
+
+class GateResult(Base):
+    __tablename__ = "gate_results"
+    __table_args__ = (Index("ix_gate_results_task_gate_commit", "task_id", "gate", "commit_sha"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"))
+    run_id: Mapped[str | None] = mapped_column(ForeignKey("runs.id"), default=None)
+    gate: Mapped[str] = mapped_column(String(64))
+    command: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[GateStatus] = mapped_column(_enum(GateStatus))
+    exit_code: Mapped[int | None] = mapped_column(Integer, default=None)
+    duration_s: Mapped[float] = mapped_column(Float, default=0.0)
+    log_path: Mapped[str | None] = mapped_column(Text, default=None)
+    log_sha256: Mapped[str | None] = mapped_column(String(64), default=None)
+    commit_sha: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Approval(Base):
+    __tablename__ = "approvals"
+    __table_args__ = (Index("ix_approvals_status", "status"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id"), default=None, index=True)
+    kind: Mapped[ApprovalKind] = mapped_column(_enum(ApprovalKind))
+    payload: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    requested_by: Mapped[str] = mapped_column(String(100))
+    status: Mapped[ApprovalStatus] = mapped_column(
+        _enum(ApprovalStatus), default=ApprovalStatus.PENDING
+    )
+    decided_by: Mapped[str | None] = mapped_column(String(100), default=None)
+    decided_at: Mapped[datetime | None] = mapped_column(default=None)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class AuditEvent(Base):
+    """Append-only, hash-chained audit log. Deliberately has no foreign keys:
+    audit history must survive any change to the rows it describes."""
+
+    __tablename__ = "audit_events"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(default=utcnow)
+    project_id: Mapped[str | None] = mapped_column(String(32), default=None, index=True)
+    run_id: Mapped[str | None] = mapped_column(String(32), default=None)
+    actor: Mapped[str] = mapped_column(String(100))
+    action: Mapped[str] = mapped_column(String(100))
+    target: Mapped[str] = mapped_column(Text, default="")
+    decision: Mapped[AuditDecision] = mapped_column(_enum(AuditDecision))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+class Event(Base):
+    """Orchestration event stream. ``seq`` is monotonic, so clients can replay from a cursor."""
+
+    __tablename__ = "events"
+
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(default=utcnow)
+    topic: Mapped[str] = mapped_column(String(100), index=True)
+    project_id: Mapped[str | None] = mapped_column(String(32), default=None, index=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(default=dict)
