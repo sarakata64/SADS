@@ -1,6 +1,6 @@
 # Configuration reference
 
-This page lists **every setting of SADS** in one place: what it does, its default, and when a change takes effect. Two guides explain the reasoning in more depth: [Configuring providers](providers.md) and [Agents, skills and prompts](agents.md).
+This page lists **every setting of SADS** in one place: what it does, its default, and when a change takes effect. Two guides explain the reasoning in more depth: [Configuring providers](providers.md) and [Agents, skills and prompts](agents.md). To see these settings used from start to finish, follow the [worked example](configuration-example.md).
 
 ## Where settings live
 
