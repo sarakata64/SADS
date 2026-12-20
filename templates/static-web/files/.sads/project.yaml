@@ -1,0 +1,33 @@
+# SADS configuration of this project (committed with the code).
+# Reference: docs/configuration.md in the SADS repository.
+version: 1
+name: {{name}}
+description: {{description_json}}
+classification: internal        # public | internal | confidential | local-only
+default_branch: main
+protected_branches: [main]      # delivery to main needs your approval
+stacks: [static-web]
+
+# The acceptance contract: a task is done only if these pass on its commit.
+gates:
+  site-check:
+    command: [python, tools/check_site.py, site]
+    timeout_s: 120
+
+# Where each role may write in this project.
+write_scopes:
+  frontend-engineer: ["site/**"]
+  documentation-agent: ["README.md", "docs/**"]
+
+max_parallel_tasks: 2
+
+# Added to every agent's prompt for this project. Describe the site, its audience and
+# its tone here; any language works.
+instructions: |
+  {{description}}
+  Static pages in site/, one shared stylesheet site/css/style.css, no framework and
+  no CDN: every asset is served from the repository.
+  Every page must pass: python tools/check_site.py site
+  If you link to a page of the site that does not exist yet, create it right away as
+  a minimal but valid placeholder (shared layout, one h1, proper title and meta
+  description): that page's own task will replace it.

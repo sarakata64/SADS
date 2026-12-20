@@ -30,12 +30,13 @@ cd SADS
 sh scripts/install.sh
 ```
 
-The script does four things:
+The script does four things (five with `-Service` / `--service`):
 
 1. It checks for Git and uv, and for Node 22+ to build the dashboard.
 2. It installs the `sads` command as a uv tool, in editable mode, so the checkout you cloned is the installation. Python 3.12 is provided by uv.
 3. It builds the dashboard into `dashboard/dist`. Use `-NoDashboard` / `--no-dashboard` to skip this step; without Node it is skipped automatically, with a message.
 4. It runs `sads init` (database, API token, shared knowledge) and `sads health`.
+5. With `-Service` (Windows) or `--service` (Linux), it runs `sads service install`, so SADS starts at each logon.
 
 **Upgrading.** Pull the new version, then run the script again. It upgrades in place and keeps your data and your token.
 
@@ -84,11 +85,14 @@ sads health      # SADS_HOME, database reachable, schema up to date
 ### 2. Start the services
 
 ```sh
-sads serve       # API + dashboard on http://127.0.0.1:8765
-sads run         # scheduler: agents, gates, review, integration
+sads up          # API + dashboard on http://127.0.0.1:8765, and the scheduler
 ```
 
-Both are long-running processes. Run them in two terminals, or as services (see [Operations](operations.md)). Open the dashboard and sign in with the token from `sads token show`.
+`sads up` starts what is not already running, waits for the API, then opens the dashboard **already signed in**, through a one-time link valid 60 seconds. Ctrl+C stops what it started. Its options: `--no-browser`, `--port`, `--max-concurrency`, `--no-scheduler`, `--log-file`.
+
+The two processes can also be run separately, for example in two terminals: `sads serve` (API and dashboard) and `sads run` (scheduler: agents, gates, review, integration). Then sign in to the dashboard with `sads open`, or by pasting the token from `sads token show`.
+
+To start SADS automatically when you log on, run `sads service install`, or pass `-Service` / `--service` to the install script (see [Operations](operations.md#processes)).
 
 ### 3. Declare your providers
 

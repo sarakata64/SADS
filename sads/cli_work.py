@@ -104,6 +104,53 @@ def project_add(
         typer.echo(f"registered project '{project.name}' ({project.id})")
 
 
+@project_app.command("templates")
+def project_templates() -> None:
+    """List the project templates 'sads project init' can start from."""
+    from sads.projects.templates import list_templates
+
+    for template in list_templates():
+        typer.echo(f"{template.name:<18} {template.description}")
+
+
+@project_app.command("init")
+def project_init(
+    path: Path,
+    template: Annotated[str, typer.Option(help="Template name (see 'sads project templates').")],
+    name: Annotated[str | None, typer.Option(help="Project name (default: folder name).")] = None,
+    description: Annotated[
+        str, typer.Option(help="One or two sentences: what it is, for whom. Agents read it.")
+    ] = "",
+    commit: Annotated[
+        bool, typer.Option(help="Commit the new files (with your own git identity).")
+    ] = True,
+    register: Annotated[bool, typer.Option(help="Register the project with SADS.")] = True,
+) -> None:
+    """Start a project from a template: folder, git repository, gate, SADS configuration."""
+    from sads.projects.templates import init_project
+
+    try:
+        files = init_project(path, template, name=name, description=description, commit=commit)
+    except SADSError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    for rel in files:
+        typer.echo(f"created  {rel.as_posix()}")
+    if not commit:
+        typer.echo("not committed: review, commit, then 'sads project add " + str(path) + "'")
+        return
+    if not register:
+        typer.echo("committed; register it with: sads project add " + str(path))
+        return
+    with _db(write=True) as (session, settings):
+        project = services.add_project(
+            session, settings, str(path), config=None, write_config=False
+        )
+        session.commit()
+        typer.echo(f"registered project '{project.name}' ({project.id})")
+    typer.echo(f'next: sads mission create {project.name} "<your goal>"')
+
+
 @project_app.command("list")
 def project_list() -> None:
     with _db() as (session, _):

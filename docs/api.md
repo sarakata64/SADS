@@ -9,7 +9,7 @@ The committed `openapi.json` is generated from the code (`uv run python -m sads.
 | | |
 |---|---|
 | Base URL | `http://127.0.0.1:8765/api/v1` (`SADS_API_HOST`, `SADS_API_PORT`, or `sads serve --host/--port`) |
-| Authentication | `Authorization: Bearer <token>` on every `/api/v1` endpoint, `/health` included. The token comes from `sads token show` (or `SADS_API_TOKEN`). Missing or wrong token: `401`. Only `GET /livez` (liveness, no data) is open |
+| Authentication | `Authorization: Bearer <token>` on every `/api/v1` endpoint, `/health` included. The token comes from `sads token show` (or `SADS_API_TOKEN`). Missing or wrong token: `401`. Open without the token: `GET /livez` (liveness, no data) and `POST /api/v1/auth/exchange` (a one-time sign-in code is the credential) |
 | Format | JSON in and out. Times are UTC ISO 8601. Ids are 32-character hex strings |
 | Errors | `{"detail": "...", "error": "<kind>"}` with `400` (invalid request or refused operation), `404` (unknown id), `409` (a guard or state transition refused the operation), `422` (validation, with field details) |
 | Actor | Decisions taken through the API (plan approval, approvals) are recorded as the human `user:<SADS_OWNER_NAME>`, default `user:owner` |
@@ -26,6 +26,12 @@ Binding to anything other than a loopback address needs `sads serve --allow-remo
 | GET | `/events?after=<seq>` | Event log by sequence number |
 | GET | `/metrics?days=7` | Run and gate statistics, queue, tasks by state |
 | GET | `/costs?days=30` | Token use and cost estimates |
+
+**Sign-in**
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/auth/exchange` | `{"code"}`: a one-time code from `sads open` / `sads up` gives `{"token"}`, once, within 60 s. Otherwise `401` |
 
 **Projects**
 

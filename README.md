@@ -12,12 +12,11 @@ SADS is **provider-independent**. You bring your own LLMs: the Claude Code CLI, 
 git clone https://github.com/sarakata64/SADS.git && cd SADS
 sh scripts/install.sh              # Windows: powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 sads provider init-claude          # or declare any other LLM in providers.yaml
-sads project add /path/to/repo --accept-proposal
-sads serve                         # API + dashboard on http://127.0.0.1:8765
-sads run                           # scheduler, in another terminal
+sads project init ~/work/my-site --template static-web --description "What it is, for whom"
+sads up                            # API, dashboard and scheduler; opens the dashboard signed in
 ```
 
-Then create a mission from the dashboard, or with `sads mission create <project> "<goal>"` followed by `sads mission plan-auto <id>`. Docker: `docker compose -f docker/compose.yaml up -d --build`.
+`sads project add /path/to/repo --accept-proposal` registers an existing repository instead. Then create a mission from the dashboard, or with `sads mission create <project> "<goal>"` followed by `sads mission plan-auto <id>`. If something does not progress, run `sads doctor`. Docker: `docker compose -f docker/compose.yaml up -d --build`.
 
 ## Requirements
 

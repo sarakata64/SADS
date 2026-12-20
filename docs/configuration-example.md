@@ -13,7 +13,7 @@ For the full list of settings, see the [Configuration reference](configuration.m
 | [3](#3-create-the-project-repository-and-its-gate) | The acceptance contract | A gate script |
 | [4](#4-describe-the-project-to-sads) | The project | `.sads/project.yaml` |
 | [5](#5-register-the-project) | — | `sads project add` |
-| [6](#6-start-the-services-and-open-the-dashboard) | — | `sads serve`, `sads run` |
+| [6](#6-start-the-services-and-open-the-dashboard) | — | `sads up` |
 | [7](#7-create-a-mission-and-get-a-plan) | The work to do | `sads mission create`, `plan-auto` |
 | [8](#8-approve-the-plan-and-follow-the-work) | — | Approval, then monitoring |
 | [9](#9-change-a-setting-while-sads-is-running) | Changes on the way | Reload or restart |
@@ -79,9 +79,17 @@ sads provider list               # providers, models, last verification
 sads provider test claude        # a real call: a few tokens, a few cents at most
 ```
 
-> `sads run` reads `providers.yaml` **once, when it starts**. After editing it, restart `sads run`.
+> The scheduler (`sads run`, which `sads up` starts) reads `providers.yaml` **once, when it starts**. After editing it, restart it.
 
 ## 3. Create the project repository and its gate
+
+> **Shortcut.** Steps 3, 4 and 5 can be done in one command, from the `static-web` template, which contains the gate and the configuration shown below:
+>
+> ```powershell
+> sads project init C:\work\my-site --template static-web --description "Showcase website for Atelier Lumière, a photo studio in Lyon. Warm and professional tone."
+> ```
+>
+> It creates the folder and the git repository, writes the files, commits them and registers the project. Edit `.sads\project.yaml` afterwards to add your own instructions, then commit and reload (step 9). The steps below do the same by hand and explain each part.
 
 A project is a Git repository. SADS only accepts a task when the project's **gates** pass on its commit, so the gate is the first thing to write: it is the contract the agents must meet.
 
@@ -312,28 +320,25 @@ sads project show my-site            # the configuration SADS will apply
 
 ## 6. Start the services and open the dashboard
 
-Open two terminals. They are long-running processes.
-
 ```powershell
-# Terminal 1: API and dashboard
-sads serve
+sads up --max-concurrency 2
 ```
 
-```powershell
-# Terminal 2: the scheduler (agents, gates, review, integration)
-sads run --max-concurrency 2
-```
+`sads up` starts the API with the dashboard and the scheduler (agents, gates, review, integration), then opens <http://127.0.0.1:8765> in your browser, **already signed in**. Keep this terminal open: Ctrl+C stops everything it started.
 
-`--max-concurrency` is the number of tasks run at once across all projects. Its default comes from `SADS_MAX_CONCURRENCY` (2). The scheduler prints `(up to N tasks at once)` when it starts.
+`--max-concurrency` is the number of tasks run at once across all projects. Its default comes from `SADS_MAX_CONCURRENCY` (2).
 
-Open <http://127.0.0.1:8765>. The dashboard asks for the API token:
+Later, to open the dashboard again in a new tab, run `sads open`: its sign-in link works once, for 60 seconds. You can also sign in by hand with the token:
 
 ```powershell
-sads token show                  # prints the token
-sads token show | Set-Clipboard  # or copy it straight to the clipboard
+sads token show | Set-Clipboard  # copies the token; paste it into the sign-in field
 ```
 
-Paste it into the sign-in field. The token is kept in the tab's session storage only. Choose **Français** or **English** at the bottom left. On the **Overview** page, every line of the Health card must be `ok`.
+The token is kept in the tab's session storage only.
+
+> **Two terminals instead.** `sads up` runs the same two processes you can start yourself: `sads serve` (API and dashboard) and `sads run --max-concurrency 2` (scheduler).
+>
+> **Start at logon.** `sads service install` starts `sads up` in the background at each logon. `sads down` stops it. Choose **Français** or **English** at the bottom left. On the **Overview** page, every line of the Health card must be `ok`.
 
 ## 7. Create a mission and get a plan
 
@@ -454,8 +459,8 @@ Not every setting is read at the same moment:
 |---|---|
 | `.sads/project.yaml` (gates, scopes, instructions) | Commit it, then reload the project (below). No restart needed |
 | `.sads/knowledge/*.md` | Commit it, then `sads knowledge reindex --project my-site` |
-| `providers.yaml` | Restart `sads run` (Ctrl+C in its terminal, then start it again). Interrupted tasks are recovered |
-| A role (`agents/*.md`) or a skill (`skills/*/SKILL.md`) | Restart `sads run` and `sads serve` |
+| `providers.yaml` | Restart the scheduler: Ctrl+C in the `sads up` terminal (or `sads down`), then `sads up` again. Interrupted tasks are recovered |
+| A role (`agents/*.md`) or a skill (`skills/*/SKILL.md`) | Restart both processes: Ctrl+C, then `sads up` |
 | A `SADS_*` environment variable | Restart the process that uses it |
 
 Reloading a project goes through the API:
@@ -517,7 +522,7 @@ description: Writing web copy for small businesses.
 - One call to action per page, at the end of the main content.
 ```
 
-Then add `brand-voice` to the `skills:` list at the top of `agents\frontend-engineer.md`, and restart `sads run` and `sads serve`. A skill that is listed but does not exist is silently ignored, so check the spelling.
+Then add `brand-voice` to the `skills:` list at the top of `agents\frontend-engineer.md`, and restart SADS (Ctrl+C, then `sads up`). A skill that is listed but does not exist is silently ignored, so check the spelling.
 
 **Project knowledge** stays in one project. Add Markdown files under `.sads\knowledge\` in the project repository:
 
@@ -539,30 +544,34 @@ How roles, skills and the prompt fit together is explained in [Agents, skills an
 
 ## Troubleshooting
 
+First run `sads doctor`. It checks the installation, the providers, the budgets, the services and the waiting work, and prints the command that fixes each problem.
+
 | Symptom | Cause and fix |
 |---|---|
-| The dashboard keeps asking for the token | Paste the output of `sads token show`, without spaces or line breaks |
+| The dashboard keeps asking for the token | Run `sads open`, or paste the output of `sads token show`, without spaces or line breaks |
 | Every task fails on the gate with a broken link | The menu links to pages not built yet. Add the placeholder instruction (step 4), commit, reload |
 | A task is `needs_human` | `sads task show <id>` shows the last error. Fix the cause, then `sads task requeue <id>` |
-| No task starts after the plan approval | Is `sads run` running? Has the daily budget been reached (**Costs** page)? Is `allowed_providers` right? |
-| A change in `providers.yaml` has no effect | Restart `sads run` |
-| A new skill is not in the prompt | Restart `sads run` and `sads serve`, and check its name in the role's `skills:` list |
+| No task starts after the plan approval | `sads doctor` says why: no scheduler running, daily budget reached, provider command missing... Also check `allowed_providers` |
+| A change in `providers.yaml` has no effect | Restart the scheduler (Ctrl+C, then `sads up`) |
+| A new skill is not in the prompt | Restart SADS (Ctrl+C, then `sads up`), and check its name in the role's `skills:` list |
 | `sads mission deliver` is refused | Run `sads mission verify` first. Commit or stash local changes in the project. Then deliver again |
 
 ## Command summary
 
 ```powershell
 # Install and check
-sads health
+sads health ; sads doctor
 sads provider init-claude ; sads provider list ; sads provider test claude
 
 # Project
+sads project templates
+sads project init <path> --template static-web --description "..."
 sads project scan <path> ; sads project add <path> ; sads project show <name>
 
 # Services
-sads serve                       # terminal 1
-sads run --max-concurrency 2     # terminal 2
-sads token show | Set-Clipboard
+sads up --max-concurrency 2      # API + dashboard + scheduler, opens the dashboard signed in
+sads open                        # a new signed-in dashboard tab
+sads service install             # start at each logon ; sads down to stop
 
 # Mission
 sads mission create <project> "<goal>"

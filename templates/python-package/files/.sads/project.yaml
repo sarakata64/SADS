@@ -1,0 +1,28 @@
+# SADS configuration of this project (committed with the code).
+# Reference: docs/configuration.md in the SADS repository.
+version: 1
+name: {{name}}
+description: {{description_json}}
+classification: internal        # public | internal | confidential | local-only
+default_branch: main
+protected_branches: [main]
+stacks: [python]
+
+# The acceptance contract: a task is done only if these pass on its commit.
+gates:
+  unit:
+    command: [uv, run, pytest, -q]
+    timeout_s: 900
+  lint:
+    command: [uv, run, ruff, check, .]
+    timeout_s: 300
+  types:
+    command: [uv, run, mypy]
+    timeout_s: 600
+
+max_parallel_tasks: 2
+
+instructions: |
+  {{description}}
+  Python 3.12, type hints everywhere, code in src/{{package}}/, tests in tests/.
+  Every change keeps these passing: uv run pytest -q, uv run ruff check ., uv run mypy

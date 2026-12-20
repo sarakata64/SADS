@@ -144,6 +144,10 @@ A project never sees another project's knowledge. `sads knowledge search "<words
 
 | Task | Command |
 |---|---|
+| Start everything and open the dashboard | `sads up` (Ctrl+C stops it), or `sads service install` to start it at each logon |
+| Open the dashboard signed in | `sads open` |
+| Find what blocks progress | `sads doctor` |
+| Start a new project | `sads project init <path> --template static-web` (`sads project templates` lists them) |
 | List projects, missions, tasks | `sads project list`, `sads mission list`, `sads task list` |
 | Cancel | `sads mission cancel <id>`, `sads task cancel <id>` |
 | Retry a stuck task | `sads task requeue <id> --reason "..."` |

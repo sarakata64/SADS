@@ -1,8 +1,10 @@
 """FastAPI application factory.
 
-``/livez`` is the only unauthenticated route and reveals nothing. Everything under
-``/api/v1`` requires ``Authorization: Bearer <token>``. Domain errors are mapped to
-HTTP status codes in one place.
+``/livez`` reveals nothing and needs no token. ``/api/v1/auth/exchange`` takes a
+one-time login code instead of the token, and ``/preview/...`` takes a signed, expiring
+mission capability. Everything else under ``/api/v1`` requires
+``Authorization: Bearer <token>``. Domain errors are mapped to HTTP status codes in one
+place.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from sqlalchemy import Engine
 
 from sads import __version__
 from sads.api.deps import AppContext, require_token
-from sads.api.routes import agents, approvals, knowledge, observe, system, work
+from sads.api.routes import agents, approvals, auth, knowledge, observe, system, work
 from sads.core.errors import (
     ConcurrentModificationError,
     ConfigurationError,
@@ -86,6 +88,7 @@ def create_app(
     ):
         app.include_router(router, prefix=API_PREFIX, dependencies=protected)
     app.include_router(observe.ws_router, prefix=API_PREFIX)  # authenticates in-band
+    app.include_router(auth.router, prefix=API_PREFIX)  # the one-time code is the credential
 
     for exc_type, code in _STATUS:
         app.add_exception_handler(exc_type, _handler(code))

@@ -1,5 +1,13 @@
 import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { type Event, checkToken, getToken, setToken, subscribe } from "./api";
+import {
+  type Event,
+  checkToken,
+  exchangeLoginCode,
+  getToken,
+  loginCodeFromHash,
+  setToken,
+  subscribe,
+} from "./api";
 import { I18nContext, type Lang, type MessageKey, initialLang, translate, useI18n } from "./i18n";
 import { Approvals } from "./pages/Approvals";
 import { Costs } from "./pages/Costs";
@@ -69,14 +77,45 @@ export function App() {
     document.documentElement.lang = lang;
   }, [lang]);
   const token = useToken();
+  const link = useLoginLink();
   return (
     <I18nContext.Provider value={i18n}>
-      {token ? <Shell /> : <Login />}
+      {link === "working" ? (
+        <main className="login">
+          <p className="card">{i18n.t("login.linkWorking")}</p>
+        </main>
+      ) : token ? (
+        <Shell />
+      ) : (
+        <Login linkFailed={link === "failed"} />
+      )}
     </I18nContext.Provider>
   );
 }
 
-function Login() {
+/** Signs in with the one-time code of a `sads up` / `sads open` link, then removes the
+ * code from the address bar and the history. */
+function useLoginLink(): "none" | "working" | "failed" {
+  const [state, setState] = useState<"none" | "working" | "failed">(() =>
+    loginCodeFromHash() ? "working" : "none",
+  );
+  useEffect(() => {
+    const code = loginCodeFromHash();
+    if (!code) return;
+    history.replaceState(null, "", `${location.pathname}#/overview`);
+    exchangeLoginCode(code)
+      .catch(() => null)
+      .then((token) => {
+        if (token) {
+          setToken(token);
+          setState("none");
+        } else setState("failed");
+      });
+  }, []);
+  return state;
+}
+
+function Login({ linkFailed = false }: { linkFailed?: boolean }) {
   const { t } = useI18n();
   const [value, setValue] = useState("");
   const [error, setError] = useState(false);
@@ -92,6 +131,7 @@ function Login() {
       <form onSubmit={submit} className="card">
         <h1>{t("login.title")}</h1>
         <p className="muted">{t("login.help")}</p>
+        {linkFailed ? <p className="error">{t("login.linkFailed")}</p> : null}
         <label>
           {t("login.token")}
           <input

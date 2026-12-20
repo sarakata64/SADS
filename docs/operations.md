@@ -9,10 +9,11 @@ This guide is for running SADS day to day. It covers:
 
 ## Processes
 
-SADS has two long-running processes. They share the database and can be restarted independently:
+SADS has two long-running processes. They share the database and can be restarted independently. `sads up` starts both (only those not already running) and supervises them; `sads down` stops a `sads up` running in the background:
 
 | Command | Role |
 |---|---|
+| `sads up` | Starts the two below, opens the dashboard signed in. `--log-file` sends all output to a file, for running without a console |
 | `sads serve` | HTTP API and dashboard (default `127.0.0.1:8765`) |
 | `sads run` | Scheduler: dispatches agents, runs gates, reviews, integrates. `--max-concurrency N` (default 2) caps simultaneous tasks; `--retry-base-seconds` sets the first retry delay (default 30 s, doubling per attempt) |
 
@@ -26,9 +27,24 @@ Stopping or killing the scheduler is safe. On its next start, the scheduler:
 
 The end-to-end test kills it mid-task to prove this.
 
-### As services on Linux (systemd, user units)
+### Starting at logon: `sads service`
 
-`~/.config/systemd/user/sads-api.service`:
+```sh
+sads service install     # start 'sads up' at each logon
+sads service status      # installed? running?
+sads down                # stop the running services (they start again at the next logon)
+sads service uninstall   # remove the automatic start
+```
+
+Nothing needs administrator rights:
+- **Windows:** a scheduled task `SADS` for the current user, at logon, with normal rights (`/RL LIMITED`). It runs `sads up --no-browser` with `pythonw`, so no console window appears. Output goes to `SADS_HOME/logs/up.log`. Open the dashboard with `sads open`.
+- **Linux:** a systemd user unit, `~/.config/systemd/user/sads.service`, enabled with `systemctl --user`. Start it at once with `systemctl --user start sads`. To keep it running after you log out, run `loginctl enable-linger` once.
+
+Provider keys must be reachable by that process: `sads secret set` (the keychain of the same user), or variables of the user's environment.
+
+### As separate services on Linux (systemd, user units)
+
+To supervise the API and the scheduler separately, write two units instead. `~/.config/systemd/user/sads-api.service`:
 
 ```ini
 [Unit]
@@ -49,9 +65,9 @@ systemctl --user daemon-reload
 systemctl --user enable --now sads-api sads-scheduler
 ```
 
-### As services on Windows
+### As separate services on Windows
 
-Create two Task Scheduler tasks, "At log on", running `sads.exe serve` and `sads.exe run` from the uv tool directory (`uv tool dir --bin`). Set them to restart on failure.
+`sads service install` covers the usual case. To supervise the two processes separately, create two Task Scheduler tasks, "At log on", running `sads.exe serve` and `sads.exe run` from the uv tool directory (`uv tool dir --bin`). Set them to restart on failure.
 
 Provider keys stored with `sads secret set` are read from the Windows Credential Manager of the same user.
 
@@ -123,6 +139,8 @@ Migrations only move forward. To go back, restore the backup taken in step 1 wit
 
 ## Troubleshooting
 
+Start with `sads doctor`: it reads the installation, the providers, the budgets, the services and the waiting work, and prints what blocks progress with the command that fixes it. It changes nothing, and exits with code 1 when it finds a problem.
+
 | Symptom | Cause and fix |
 |---|---|
 | Tasks stay `ready` | No scheduler is running (Monitoring page, `/health` services). Start `sads run`. Or no provider can serve the role: check the task's last error and `sads provider list` |
@@ -135,4 +153,6 @@ Migrations only move forward. To go back, restore the backup taken in step 1 wit
 | A gate is `skipped` | Its tool is not installed where the gate runs (host or image). Skipped never counts as passed: install the tool or fix the command |
 | A gate fails on a dependency download in Docker | Docker gates have no network unless `network: true` is set on the gate in `project.yaml` |
 | `database is locked` | Another program keeps a write transaction open on `sads.db` (a database browser, for example). Close it. Several `sads run` processes on one `SADS_HOME` are supported (leases keep them from taking the same task), but each one adds write contention |
-| Dashboard shows "invalid token" | The token changed (for example after a restore). Run `sads token show` and sign in again |
+| Dashboard shows "invalid token" | The token changed (for example after a restore). Run `sads open`, or `sads token show` and sign in again |
+| "This sign-in link is invalid, expired or already used" | A link from `sads up` / `sads open` works once, for 60 seconds. Run `sads open` for a new one |
+| `sads up` says the API did not answer | Another program uses the port (`--port`, or `SADS_API_PORT`), or the server failed: its error is printed above, or in `up.log` with `--log-file` |

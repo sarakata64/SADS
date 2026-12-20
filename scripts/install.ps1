@@ -13,12 +13,18 @@
 .PARAMETER NoDashboard
     Skip the dashboard build (the API and the CLI still work).
 
+.PARAMETER Service
+    Also start SADS automatically at each logon ('sads service install': a scheduled
+    task for the current user, without administrator rights). Remove it with
+    'sads service uninstall'.
+
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 #>
 [CmdletBinding()]
 param(
-    [switch]$NoDashboard
+    [switch]$NoDashboard,
+    [switch]$Service
 )
 
 $ErrorActionPreference = 'Stop'
@@ -89,6 +95,11 @@ Write-Step "Initialising SADS_HOME"
 if ($LASTEXITCODE -ne 0) { Stop-Install "sads init failed" }
 & $sads health
 if ($LASTEXITCODE -ne 0) { Stop-Install "sads health failed" }
+if ($Service) {
+    Write-Step "Starting SADS at each logon"
+    & $sads service install
+    if ($LASTEXITCODE -ne 0) { Stop-Install "sads service install failed" }
+}
 
 $onPath = ($env:PATH -split ';') -contains $binDir
 Write-Host ""
@@ -100,5 +111,7 @@ Write-Host "Next steps:"
 Write-Host "  1. Declare your LLM providers: sads provider init-claude   (Claude Code), or copy"
 Write-Host "     configs\providers.example.yaml to <SADS_HOME>\config\providers.yaml and edit it."
 Write-Host "  2. Check one: sads provider test <id> --model <model>"
-Write-Host "  3. Register a repository: sads project scan <path>, then sads project add <path>"
-Write-Host "  4. Start the API and dashboard: sads serve   and the scheduler: sads run"
+Write-Host "  3. Start a project: sads project init <path> --template static-web"
+Write-Host "     (or register an existing repository: sads project add <path>)"
+Write-Host "  4. Start everything and open the dashboard: sads up"
+Write-Host "  If something does not progress: sads doctor"

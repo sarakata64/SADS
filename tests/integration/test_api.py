@@ -118,3 +118,19 @@ def test_committed_openapi_document_matches_the_code() -> None:
     assert committed.read_text(encoding="utf-8") == render(), (
         "docs/api/openapi.json is stale: uv run python -m sads.api.export docs/api/openapi.json"
     )
+
+
+def test_a_login_code_is_exchanged_once_for_the_token(
+    client: TestClient, settings: Settings
+) -> None:
+    from sads.security.login_codes import create_login_code
+
+    code = create_login_code(settings)
+    first = client.post("/api/v1/auth/exchange", json={"code": code})
+    assert first.status_code == 200
+    assert first.json() == {"token": TOKEN}
+    assert first.headers["cache-control"] == "no-store"
+    again = client.post("/api/v1/auth/exchange", json={"code": code})
+    assert again.status_code == 401
+    assert client.post("/api/v1/auth/exchange", json={"code": "guess"}).status_code == 401
+    assert client.post("/api/v1/auth/exchange", json={"code": ""}).status_code == 422

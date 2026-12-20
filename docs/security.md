@@ -64,6 +64,7 @@ SADS assumes the person who installs it controls the machine and the SADS accoun
 
 - **Loopback by default.** It listens on `127.0.0.1`; binding elsewhere requires `--allow-remote`.
 - **Every `/api/v1` endpoint requires the bearer token,** compared in constant time. The WebSocket receives it in its first message, never in the URL.
+- **Sign-in links carry a one-time code, not the token.** `sads up` and `sads open` create a random 256-bit code, valid 60 seconds and usable once, and open `/#/login/<code>`. The code is in the URL fragment, which browsers never send to a server, so it appears in no access log. The dashboard trades it once (`POST /api/v1/auth/exchange`) for the token, then removes it from the address bar and the history. Only the code's SHA-256 is written to disk (`SADS_HOME/login-codes`, never backed up). Anyone who can run `sads open` as you can already read the token file.
 - **Browser protections.** No CORS: the dashboard is served from the API's own origin under a strict Content-Security-Policy (`default-src 'self'`, no inline script, `frame-ancestors 'none'`), with `nosniff` and `no-referrer`. A web page in your browser can neither read the API nor frame the dashboard.
 - **File access is confined.** The API serves transcripts and gate logs only from inside `SADS_HOME`.
 

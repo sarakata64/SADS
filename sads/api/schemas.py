@@ -21,6 +21,14 @@ class Check(BaseModel):
     detail: str
 
 
+class LoginExchangeIn(BaseModel):
+    code: str = Field(min_length=1, max_length=128)
+
+
+class LoginExchangeOut(BaseModel):
+    token: str
+
+
 class HealthOut(BaseModel):
     status: str  # from ``checks`` only: what the API itself needs
     version: str

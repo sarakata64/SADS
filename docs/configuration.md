@@ -174,6 +174,19 @@ Gate names use lowercase letters, digits, `-` and `_`. The built-in secret scann
 
 ---
 
+### Starting from a template
+
+`sads project init <path> --template <name>` creates the folder, makes it a git repository, writes a starting set of files including `.sads/project.yaml` and its gates, commits exactly those files with your git identity, and registers the project. It never overwrites a file. Shipped templates:
+
+| Template | Gates | Write scopes |
+|---|---|---|
+| `static-web` | `site-check`: structure, accessibility basics, links and no CDN (`tools/check_site.py`, Python standard library only) | `frontend-engineer`: `site/**` |
+| `python-package` | `unit` (`uv run pytest -q`), `lint` (`uv run ruff check .`), `types` (`uv run mypy`) | none |
+
+A template is a folder `templates/<name>/` of the SADS checkout: a `template.yaml` with a `description`, and a `files/` tree. Contents and paths can use `{{name}}`, `{{package}}` (the name as a Python identifier), `{{description}}` and `{{description_json}}` (quoted, for YAML and TOML). The rendered `.sads/project.yaml` is validated before anything is written.
+
+---
+
 ## 4. Mission plan
 
 `sads mission plan-auto <id>` proposes a plan. You can instead attach your own while the mission is still a draft: `sads mission plan <id> plan.yaml`.
@@ -262,9 +275,13 @@ The Markdown body is added to the system prompt of every role that lists the ski
 | Command | Options |
 |---|---|
 | `sads init` | none. Creates `SADS_HOME`, migrates the database, creates the token, indexes global knowledge. Safe to re-run |
+| `sads up` | `--no-browser`, `--port`, `--max-concurrency N`, `--no-scheduler`, `--log-file file` (all output to a file). Starts only what is not running yet |
+| `sads open` | `--print` (print the one-time sign-in link instead of opening it) |
 | `sads serve` | `--host`, `--port` (defaults: `SADS_API_HOST`, `SADS_API_PORT`), `--allow-remote` (required for a non-loopback address) |
 | `sads run` | `--max-concurrency N` (default `SADS_MAX_CONCURRENCY`), `--retry-base-seconds S` (default 30: first retry delay, doubled at each attempt, at most 30 minutes) |
 | `sads project add <path>` | `--config file.yaml` (use this configuration), `--write-config` (write it into the repository), `--accept-proposal` (use the scan's proposal) |
+| `sads project init <path>` | `--template name` (required; `sads project templates` lists them), `--name`, `--description`, `--no-commit`, `--no-register` |
+| `sads doctor`, `sads down`, `sads service install/uninstall/status` | none |
 | `sads backup create` | `--output file.zip` |
 | `sads backup restore <file>` | `--force` (move existing data aside first) |
 | `sads metrics` | `--days N` (1–365, default 7) |
@@ -289,7 +306,7 @@ Every command has `--help`.
 
 | Setting | Where |
 |---|---|
-| Token | Asked at sign-in. Kept in the browser tab's session storage, and forgotten when the tab closes |
+| Token | Asked at sign-in, unless you open the dashboard with `sads up` or `sads open` (one-time link). Kept in the browser tab's session storage, and forgotten when the tab closes |
 | Language | EN/FR switch in the header. It is remembered in the browser; the default follows the browser's language |
 | Address | Set by `sads serve` (section 1) |
 

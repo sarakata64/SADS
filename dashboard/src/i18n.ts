@@ -139,6 +139,8 @@ const en = {
   "settings.language": "Language",
   "settings.version": "API version",
   "settings.logout": "Disconnect",
+  "login.linkWorking": "Signing in…",
+  "login.linkFailed": "This sign-in link is invalid, expired or already used. Run 'sads open' for a new one, or paste the token.",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -287,6 +289,8 @@ const fr: Messages = {
   "settings.language": "Langue",
   "settings.version": "Version de l'API",
   "settings.logout": "Se déconnecter",
+  "login.linkWorking": "Connexion…",
+  "login.linkFailed": "Ce lien de connexion est invalide, expiré ou déjà utilisé. Lancez « sads open » pour en obtenir un nouveau, ou collez le jeton.",
 };
 
 export type Lang = "en" | "fr";

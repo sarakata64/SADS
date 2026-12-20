@@ -370,7 +370,7 @@ The body is a provider-neutral prompt.
 | Protected branches | Enforced by `sads.vcs` and by the policy engine |
 | Secrets | Kept in the OS keychain (`sads secret set`) or the environment and referenced (`secret://`, `env://`), never inlined. Never placed in prompts. Injected only into gate processes that declare them, and masked in gate logs. The built-in scanner blocks secrets in changes. The API token lives in `SADS_HOME/config/api_token` (mode 0600 on POSIX; on Windows, protected by the user profile ACL), not the keychain |
 | Auditing | Append-only, hash-chained `audit_events`. `sads audit verify` (exit code 2 when broken) and `GET /api/v1/audit/verify` check the chain and report the first broken record |
-| API | Bound to 127.0.0.1 by default. Random 256-bit bearer token created at install. The WebSocket takes the same token in its first message, never in the URL. No CORS: the dashboard is served from the API's own origin, under a strict CSP |
+| API | Bound to 127.0.0.1 by default. Random 256-bit bearer token created at install. The WebSocket takes the same token in its first message, never in the URL. No CORS: the dashboard is served from the API's own origin, under a strict CSP. Sign-in links (`sads up`, `sads open`) carry a one-time 256-bit code in the URL fragment, valid 60 s; only its SHA-256 is stored (`SADS_HOME/login-codes`), and claiming it is an atomic rename, so it works exactly once (`sads.security.login_codes`, `POST /api/v1/auth/exchange`) |
 | Data classification | Enforced by the router (section 7.3) |
 | Resource limits | Concurrency caps, timeouts, max turns, budget caps, output-size caps |
 | Network | Web tools denied except for the Research role. Gates can run in Docker, with `--network none` unless the gate sets `network: true` |
@@ -412,7 +412,7 @@ Implemented in `sads.knowledge.store`; entries live in `knowledge_docs`, with an
 A React + TypeScript single-page app in `dashboard/`, built with Vite into `dashboard/dist`. `sads serve` serves it at `/` on the API's own origin when the build exists (`SADS_DASHBOARD_DIR` overrides the location).
 
 - **No other origin.** The page talks only to `/api/v1` on the same host. A strict CSP (`default-src 'self'`, no inline scripts or styles, `frame-ancestors 'none'`) is set on every non-API response. React escapes all text, including transcripts and diffs.
-- **Authentication.** The user pastes the API token, which is checked before it is stored, and kept in `sessionStorage` only (gone when the tab closes, never in a URL). A 401 forgets it.
+- **Authentication.** The user pastes the API token, which is checked before it is stored, or follows a one-time sign-in link (`/#/login/<code>`) that the page exchanges for the token, then removes from the address bar. The token is kept in `sessionStorage` only (gone when the tab closes, never in a URL). A 401 forgets it.
 - **Live updates.** `WS /api/v1/ws` authenticates with its first message (`{"token", "after"}`), so the token never appears in a URL or access log. The socket streams rows of the `events` table by sequence number, which covers events committed by other processes, such as the scheduler started by `sads run`. A reconnecting client resumes after the last sequence it saw. Pages reload their data when an event arrives. An active run's transcript is polled, because agent activity is written to the transcript, not to the event table.
 - **Pages:**
   - Overview: health checks, tasks by state, pending approvals, live events.
@@ -438,12 +438,12 @@ A React + TypeScript single-page app in `dashboard/`, built with Vite into `dash
 SADS/
 ├── README.md  CLAUDE.md  pyproject.toml  uv.lock  .env.example  .gitignore
 ├── sads/
-│   ├── cli.py                     # `sads` command
+│   ├── cli.py                     # `sads` command (cli_work, cli_agents, cli_ops, cli_desktop)
 │   ├── core/                      # settings, paths, ids, errors, logging
 │   ├── db/                        # models, session, repositories, migrations (alembic)
 │   ├── orchestrator/              # engine, planner, scheduler, state machine, dependencies,
 │   │                              # recovery, approvals, events
-│   ├── projects/                  # registry, scanner, detector, project config schema
+│   ├── projects/                  # registry, scanner, detector, project config schema, templates
 │   ├── agents/                    # role loader/renderer, skills loader
 │   ├── providers/                 # registry (YAML), capabilities, router, budgets, fallback
 │   │   ├── runtimes/              # claude_code, sads_agent, external_cli
@@ -454,10 +454,11 @@ SADS/
 │   ├── security/                  # policy engine, hook entry point, audit, secrets
 │   ├── knowledge/                 # store, indexer, retriever
 │   ├── monitoring/                # metrics, health, costs, alerts
-│   ├── ops/                       # backup and restore of SADS_HOME
+│   ├── ops/                       # backup and restore of SADS_HOME, doctor, start at logon
 │   └── api/                       # FastAPI app, auth, routes, schemas, websocket
 ├── agents/                        # provider-neutral role definitions
 ├── skills/                        # SKILL.md library
+├── templates/                     # project templates for `sads project init`
 ├── configs/                       # *.example.yaml defaults (providers, routing, budgets, security)
 ├── knowledge/global/
 ├── workflows/                     # mission templates (feature, bugfix, audit, release)

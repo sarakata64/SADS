@@ -8,15 +8,18 @@
 # It never installs prerequisites for you, never changes global git settings and never
 # writes a secret. Running it again is safe: it upgrades in place.
 #
-# Usage: sh scripts/install.sh [--no-dashboard]
+# Usage: sh scripts/install.sh [--no-dashboard] [--service]
+#   --service  also start SADS at each logon (a systemd user unit; 'sads service')
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 BUILD_DASHBOARD=1
+SERVICE=0
 for arg in "$@"; do
     case "$arg" in
         --no-dashboard) BUILD_DASHBOARD=0 ;;
-        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+        --service) SERVICE=1 ;;
+        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
         *) echo "error: unknown option $arg" >&2; exit 2 ;;
     esac
 done
@@ -60,6 +63,10 @@ fi
 step "Initialising SADS_HOME"
 "$SADS" init || fail "sads init failed"
 "$SADS" health || fail "sads health failed"
+if [ "$SERVICE" = 1 ]; then
+    step "Starting SADS at each logon"
+    "$SADS" service install || fail "sads service install failed"
+fi
 
 echo ""
 echo "SADS is installed."
@@ -71,5 +78,7 @@ echo "Next steps:"
 echo "  1. Declare your LLM providers: sads provider init-claude   (Claude Code), or copy"
 echo "     configs/providers.example.yaml to <SADS_HOME>/config/providers.yaml and edit it."
 echo "  2. Check one: sads provider test <id> --model <model>"
-echo "  3. Register a repository: sads project scan <path>, then sads project add <path>"
-echo "  4. Start the API and dashboard: sads serve   and the scheduler: sads run"
+echo "  3. Start a project: sads project init <path> --template static-web"
+echo "     (or register an existing repository: sads project add <path>)"
+echo "  4. Start everything and open the dashboard: sads up"
+echo "  If something does not progress: sads doctor"

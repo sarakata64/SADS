@@ -42,6 +42,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY --chown=sads:sads sads/ sads/
 COPY --chown=sads:sads agents/ agents/
 COPY --chown=sads:sads skills/ skills/
+COPY --chown=sads:sads templates/ templates/
 COPY --chown=sads:sads knowledge/ knowledge/
 COPY --chown=sads:sads configs/ configs/
 RUN uv sync --frozen --no-dev

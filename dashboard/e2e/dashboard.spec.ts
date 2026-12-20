@@ -50,6 +50,25 @@ test("a wrong token is refused and a right one connects, live", async ({ page })
   expect(headers["content-security-policy"]).toContain("default-src 'self'");
 });
 
+test("a sign-in link from 'sads open' signs in once, then leaves the address", async ({
+  page,
+}) => {
+  const { code } = (await api(page, "POST", "/e2e/login-code")) as { code: string };
+  await page.goto(`/#/login/${code}`);
+  await expect(page.getByRole("navigation", { name: "main" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/overview$/);
+  await expect(page.getByTestId("live-status")).toHaveText("Live");
+
+  // The same link a second time (in a fresh tab without the token) is refused.
+  const other = await page.context().newPage();
+  await other.goto(`/#/login/${code}`);
+  await expect(other.getByText("This sign-in link is invalid, expired or already used.", {
+    exact: false,
+  })).toBeVisible();
+  await expect(other.getByLabel("API token")).toBeVisible();
+  await other.close();
+});
+
 test("overview shows health, task counts and pending approvals", async ({ page }) => {
   await login(page);
   await expect(page.getByText("database:")).toBeVisible();

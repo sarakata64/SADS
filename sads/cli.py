@@ -47,6 +47,21 @@ def _register_work_commands() -> None:
 
     app.add_typer(backup_app, name="backup")
 
+    from sads.cli_desktop import (
+        doctor_command,
+        down_command,
+        open_command,
+        service_app,
+        up_command,
+    )
+
+    app.add_typer(service_app, name="service")
+
+    app.command("up")(up_command)
+    app.command("down")(down_command)
+    app.command("open")(open_command)
+    app.command("doctor")(doctor_command)
+
 
 _register_work_commands()
 

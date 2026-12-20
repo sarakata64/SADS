@@ -1,5 +1,6 @@
 // Typed client for the SADS API. The bearer token lives in sessionStorage only: it is
-// gone when the tab closes, and it never appears in a URL.
+// gone when the tab closes, and it never appears in a URL. A sign-in link carries a
+// one-time code instead, which is exchanged once for the token.
 
 const PREFIX = "/api/v1";
 const TOKEN_KEY = "sads.token";
@@ -271,6 +272,25 @@ export async function checkToken(token: string): Promise<boolean> {
     headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
   });
   return response.ok;
+}
+
+/** The one-time sign-in code of a link made by `sads up` / `sads open`, if the address
+ * holds one. It sits in the fragment, which the browser never sends to a server. */
+export function loginCodeFromHash(): string | null {
+  const match = /^#\/login\/([A-Za-z0-9_-]{16,128})$/.exec(location.hash);
+  return match?.[1] ?? null;
+}
+
+/** Trade a one-time code for the API token. Null when the code is refused. */
+export async function exchangeLoginCode(code: string): Promise<string | null> {
+  const response = await fetch(`${PREFIX}/auth/exchange`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  if (!response.ok) return null;
+  const data = (await response.json()) as { token?: unknown };
+  return typeof data.token === "string" ? data.token : null;
 }
 
 export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {

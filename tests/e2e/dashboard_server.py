@@ -241,7 +241,30 @@ def main() -> None:
     settings = Settings()
     if not (settings.effective_dashboard_dir / "index.html").is_file():
         raise SystemExit("build the dashboard first: npm run build (in dashboard/)")
-    uvicorn.run(create_app(settings), host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.run(
+        create_app(settings, extra_routers=[_test_router(settings)]),
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+    )
+
+
+def _test_router(settings: object) -> object:
+    """Test-only route (behind the bearer token): a fresh one-time sign-in code, as
+    'sads open' would make, so the browser test can follow a sign-in link."""
+    from fastapi import APIRouter
+
+    from sads.core.settings import Settings
+    from sads.security.login_codes import create_login_code
+
+    assert isinstance(settings, Settings)
+    router = APIRouter()
+
+    @router.post("/e2e/login-code")
+    def login_code() -> dict[str, str]:
+        return {"code": create_login_code(settings)}
+
+    return router
 
 
 if __name__ == "__main__":
