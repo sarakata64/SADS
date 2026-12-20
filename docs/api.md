@@ -23,7 +23,7 @@ Binding to anything other than a loopback address needs `sads serve --allow-remo
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | Database, schema, disk; `services` reports the scheduler and providers |
-| GET | `/events?after=<seq>` | Event log by sequence number |
+| GET | `/events?after=<seq>` | Event log by sequence number. `latest=true` returns the last `limit` events instead (still oldest first) |
 | GET | `/metrics?days=7` | Run and gate statistics, queue, tasks by state |
 | GET | `/costs?days=30` | Token use and cost estimates |
 

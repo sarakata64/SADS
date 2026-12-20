@@ -431,8 +431,8 @@ Follow the work on the dashboard:
 
 | Page | Shows |
 |---|---|
-| Overview | Tasks by state, agents working now, recent events (live) |
-| Missions & tasks | Progress bar, the plan as a dependency graph, each task's state. A task page shows its agent at work, live |
+| Overview | Key figures, a live timeline of agent sessions, tasks by state, recent events in plain words |
+| Missions & tasks | Progress bar, the plan as a dependency graph coloured by state, the mission's agent sessions on a timeline, each task's state. A task page shows its agent at work, live |
 | Runs | Each agent session: model, duration, tokens, transcript |
 | Quality | Gate results and their logs (the evidence of each attempt) |
 | Costs | Today's spending against each daily budget, spending per day, details per model |

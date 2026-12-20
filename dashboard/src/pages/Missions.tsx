@@ -2,7 +2,7 @@ import { type FormEvent, useState } from "react";
 import { type Delivery, type MissionDetail, type Verification, api } from "../api";
 import { useI18n } from "../i18n";
 import { Action, Badge, ErrorBox, Loading, Pre, Section, short, useData } from "../ui";
-import { DependencyGraph, PlanEditor, PreviewButton, Progress } from "./MissionTools";
+import { DependencyGraph, MissionTimeline, PlanEditor, PreviewButton, Progress } from "./MissionTools";
 
 // Board columns, in pipeline order. Every task state appears in exactly one column.
 const COLUMNS: string[][] = [
@@ -166,12 +166,14 @@ function MissionView({ id }: { id: string }) {
           ) : null}
           <Section title={t("missions.board")}>
             <div className="board" data-testid="board">
-              {COLUMNS.map((states) => (
-                <div key={states.join()} className="column">
-                  <h3>{states.join(" · ")}</h3>
-                  {m.tasks
-                    .filter((task) => states.includes(task.state))
-                    .map((task) => (
+              {COLUMNS.map((states) => {
+                const inColumn = m.tasks.filter((task) => states.includes(task.state));
+                return (
+                <div key={states.join()} className={`column${inColumn.length ? "" : " column-empty"}`}>
+                  <h3>
+                    {states.join(" · ")} <span className="column-count">{inColumn.length}</span>
+                  </h3>
+                  {inColumn.map((task) => (
                       <a key={task.id} href={`#/tasks/${task.id}`} className="task-card">
                         <strong>{task.title}</strong>
                         <span className="muted">
@@ -181,8 +183,12 @@ function MissionView({ id }: { id: string }) {
                       </a>
                     ))}
                 </div>
-              ))}
+                );
+              })}
             </div>
+          </Section>
+          <Section title={t("timeline.mission")}>
+            <MissionTimeline m={m} />
           </Section>
           <Section title={t("missions.dependencies")}>
             <DependencyGraph m={m} />

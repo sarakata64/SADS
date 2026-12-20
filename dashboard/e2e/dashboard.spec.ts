@@ -375,6 +375,25 @@ test("an agent at work can be followed live from its task", async ({ page }) => 
   );
 });
 
+test("the overview charts agents over time and explains events in words", async ({ page }) => {
+  await login(page);
+  await expect(page.getByTestId("kpi-working")).toContainText("1");
+  const timeline = page.getByTestId("run-timeline");
+  await expect(timeline).toBeVisible();
+  await timeline.locator(".tl-row", { hasText: "security-auditor" }).hover();
+  await expect(page.getByTestId("timeline-tip")).toContainText("security-auditor");
+  await expect(page.getByTestId("timeline-tip")).toContainText("running");
+  // events are sentences, loaded from history, never raw JSON
+  const events = page.getByTestId("live-events");
+  await expect(events.locator("li").first()).toBeVisible();
+  await expect(events).not.toContainText('{"');
+  // the mission page shows the same sessions on its own time axis
+  await page.getByRole("link", { name: "Missions & tasks" }).click();
+  await page.getByTestId("mission-list").getByText("Raise prices by 20 percent").click();
+  await expect(page.getByTestId("run-timeline")).toContainText("backend-engineer");
+  await expect(page.getByTestId("dependency-graph")).toBeVisible();
+});
+
 test("notifications can be switched on in the settings", async ({ page, context }) => {
   await context.grantPermissions(["notifications"]);
   await login(page);

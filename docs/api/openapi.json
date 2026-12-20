@@ -2668,6 +2668,18 @@
               ],
               "title": "Topic"
             }
+          },
+          {
+            "description": "Return the last `limit` events (still oldest first).",
+            "in": "query",
+            "name": "latest",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Return the last `limit` events (still oldest first).",
+              "title": "Latest",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

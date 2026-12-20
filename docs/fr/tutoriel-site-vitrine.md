@@ -265,8 +265,8 @@ Dans le tableau de bord :
 
 | Page | Ce qu'elle montre |
 |---|---|
-| Vue d'ensemble | Tâches par état, **agents en cours de travail**, événements en direct |
-| Missions et tâches | Barre d'avancement, graphe des dépendances coloré par état, tableau des tâches. Sur la page d'une tâche, l'agent au travail **en direct** (actualisé toutes les 2 secondes) |
+| Vue d'ensemble | Chiffres clés, **activité des agents en direct** sur une frise chronologique, tâches par état, événements récents écrits en phrases |
+| Missions et tâches | Barre d'avancement, graphe des dépendances coloré par état, frise des sessions d'agents de la mission, tableau des tâches. Sur la page d'une tâche, l'agent au travail **en direct** (actualisé toutes les 2 secondes) |
 | Exécutions | Chaque session d'agent : modèle, durée, jetons, transcription |
 | Qualité | Résultats des gates et leurs journaux (les preuves de chaque tentative) |
 | Coûts | Dépense du jour face à chaque budget quotidien, dépense par jour, détail par modèle |

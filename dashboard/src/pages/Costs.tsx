@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { api } from "../api";
-import { DailyBars, MeterList, fillDays } from "../charts";
+import { DailyBars, MeterList, fillDays, usd } from "../charts";
 import { useI18n } from "../i18n";
 import { Loading, Section, useData } from "../ui";
 
 // Three significant digits below $1 (small runs cost fractions of a cent), cents above.
-const usd = (v: number) => (v === 0 ? "$0" : `$${v < 1 ? Number(v.toPrecision(3)) : v.toFixed(2)}`);
 
 export function Costs() {
   const { t } = useI18n();

@@ -82,6 +82,13 @@ def test_events_replay_from_cursor(client: TestClient, session: Session, project
     other = client.get("/api/v1/events", params={"project_id": "other"}, headers=auth()).json()
     assert other == []
 
+    transition(session, task, TaskState.REVIEW, actor="sads")
+    session.commit()
+    last_two = client.get(
+        "/api/v1/events", params={"latest": True, "limit": 2}, headers=auth()
+    ).json()
+    assert [e["payload"]["to"] for e in last_two] == ["gating", "review"]
+
 
 def test_openapi_does_not_expose_livez(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]

@@ -382,7 +382,7 @@ export const api = {
     request<Task>("POST", `/tasks/${id}/cancel`, { reason }),
   requeueTask: (id: string, reason: string) =>
     request<Task>("POST", `/tasks/${id}/requeue`, { reason }),
-  runs: (params: { task_id?: string; limit?: number } = {}) =>
+  runs: (params: { task_id?: string; mission_id?: string; limit?: number } = {}) =>
     request<Run[]>("GET", `/runs${q(params)}`),
   run: (id: string) => request<Run>("GET", `/runs/${id}`),
   transcript: (id: string) => request<Transcript>("GET", `/runs/${id}/transcript`),
@@ -404,6 +404,7 @@ export const api = {
       `/providers/${encodeURIComponent(provider)}/models/${encodeURIComponent(model)}/test`,
     ),
   events: (after = 0, limit = 50) => request<Event[]>("GET", `/events${q({ after, limit })}`),
+  latestEvents: (limit = 25) => request<Event[]>("GET", `/events${q({ latest: "true", limit })}`),
   knowledge: (project?: string) => request<KnowledgeDoc[]>("GET", `/knowledge${q({ project })}`),
   searchKnowledge: (query: string, project?: string) =>
     request<KnowledgeHit[]>("GET", `/knowledge/search${q({ q: query, project })}`),

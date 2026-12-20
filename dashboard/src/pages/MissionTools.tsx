@@ -7,6 +7,7 @@ import {
   type Task,
   api,
 } from "../api";
+import { RunTimeline, toneOf, useNow } from "../charts";
 import { useI18n } from "../i18n";
 import { Action, ErrorBox, useData } from "../ui";
 
@@ -36,13 +37,49 @@ export function Progress({ tasks }: { tasks: Task[] }) {
   );
 }
 
-const NODE_W = 190;
-const NODE_H = 46;
-const GAP_X = 56;
-const GAP_Y = 14;
+const NODE_W = 236;
+const NODE_H = 62;
+const GAP_X = 64;
+const GAP_Y = 16;
+const LINE_CHARS = 30;
+
+/** A title on at most two lines, cut at a word when possible. */
+function twoLines(text: string): [string, string] {
+  if (text.length <= LINE_CHARS) return [text, ""];
+  let cut = text.lastIndexOf(" ", LINE_CHARS);
+  if (cut < LINE_CHARS / 2) cut = LINE_CHARS;
+  const rest = text.slice(cut).trim();
+  return [text.slice(0, cut).trim(), rest.length > LINE_CHARS ? `${rest.slice(0, LINE_CHARS - 1)}…` : rest];
+}
+
+/** Every agent session of the mission on one time axis: parallel work, retries and
+ * reviews at a glance. It moves every second while an agent works. */
+export function MissionTimeline({ m }: { m: MissionDetail }) {
+  const runs = useData(() => api.runs({ mission_id: m.id, limit: 200 }), [m.id]);
+  const list = runs.data ?? [];
+  const running = list.some((r) => r.outcome === "running");
+  const now = useNow(1000, running);
+  if (runs.error) return <ErrorBox message={runs.error} />;
+  if (list.length === 0) return null;
+  const first = Math.min(...list.map((r) => Date.parse(r.started_at)));
+  const last = Math.max(...list.map((r) => Date.parse(r.ended_at ?? r.started_at)));
+  const end = running ? now : last + Math.max((last - first) * 0.02, 5_000);
+  const titles = new Map(m.tasks.map((task) => [task.id, task.title]));
+  return (
+    <RunTimeline
+      runs={list}
+      from={first - Math.max((end - first) * 0.01, 2_000)}
+      now={end}
+      nowLine={running}
+      maxRows={60}
+      titleOf={(r) => (r.task_id && titles.get(r.task_id)) || r.purpose}
+    />
+  );
+}
 
 /** The plan as a graph: one column per dependency level, arrows from prerequisites.
- * Node borders carry the task state, which is also written inside each node. */
+ * Each node is tinted by its task's state, which is also written in it; a node pulses
+ * while an agent works on it, and an arrow turns solid once its prerequisite is done. */
 export function DependencyGraph({ m }: { m: MissionDetail }) {
   const { t } = useI18n();
   const planned = ((m.plan?.tasks as PlannedTask[] | undefined) ?? []).filter((p) => p.key);
@@ -65,13 +102,17 @@ export function DependencyGraph({ m }: { m: MissionDetail }) {
     const l = level.get(p.key) ?? 0;
     (columns[l] ??= []).push(p.key);
   }
+  const tallest = Math.max(...columns.map((c) => c.length));
   const pos = new Map<string, { x: number; y: number }>();
-  columns.forEach((keys, col) =>
-    keys.forEach((key, row) => pos.set(key, { x: col * (NODE_W + GAP_X), y: row * (NODE_H + GAP_Y) })),
-  );
-  const width = columns.length * (NODE_W + GAP_X) - GAP_X + 2;
-  const height = Math.max(...columns.map((c) => c.length)) * (NODE_H + GAP_Y) - GAP_Y + 2;
+  columns.forEach((keys, col) => {
+    // centre shorter columns against the tallest one
+    const offset = ((tallest - keys.length) * (NODE_H + GAP_Y)) / 2;
+    keys.forEach((key, row) => pos.set(key, { x: col * (NODE_W + GAP_X), y: offset + row * (NODE_H + GAP_Y) }));
+  });
+  const width = columns.length * (NODE_W + GAP_X) - GAP_X + 4;
+  const height = tallest * (NODE_H + GAP_Y) - GAP_Y + 4;
   const title = (key: string) => planned.find((p) => p.key === key)?.title ?? key;
+  const stateOf = (key: string) => byKey.get(key)?.state ?? "pending";
 
   return (
     <div className="graph-wrap">
@@ -79,7 +120,7 @@ export function DependencyGraph({ m }: { m: MissionDetail }) {
         className="graph"
         width={width}
         height={height}
-        viewBox={`-1 -1 ${width} ${height}`}
+        viewBox={`-2 -2 ${width} ${height}`}
         role="img"
         aria-label={t("missions.graph")}
         data-testid="dependency-graph"
@@ -87,6 +128,9 @@ export function DependencyGraph({ m }: { m: MissionDetail }) {
         <defs>
           <marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
             <path d="M0,0 L8,4 L0,8 z" className="graph-arrow" />
+          </marker>
+          <marker id="arrow-done" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M0,0 L8,4 L0,8 z" className="graph-arrow-done" />
           </marker>
         </defs>
         {planned.flatMap((p) =>
@@ -99,12 +143,13 @@ export function DependencyGraph({ m }: { m: MissionDetail }) {
             const x2 = b.x - 2;
             const y2 = b.y + NODE_H / 2;
             const mid = (x1 + x2) / 2;
+            const ready = stateOf(d) === "done";
             return (
               <path
                 key={`${d}-${p.key}`}
-                className="graph-edge"
+                className={`graph-edge${ready ? " graph-edge-done" : ""}`}
                 d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`}
-                markerEnd="url(#arrow)"
+                markerEnd={ready ? "url(#arrow-done)" : "url(#arrow)"}
               />
             );
           }),
@@ -113,17 +158,25 @@ export function DependencyGraph({ m }: { m: MissionDetail }) {
           const at = pos.get(p.key);
           if (!at) return null;
           const task = byKey.get(p.key);
-          const state = task?.state ?? "pending";
+          const state = stateOf(p.key);
           const label = title(p.key);
+          const [l1, l2] = twoLines(label);
           const node = (
-            <g transform={`translate(${at.x},${at.y})`} className={`graph-node node-${state}`}>
+            <g transform={`translate(${at.x},${at.y})`} className={`graph-node node-${state} tone-group-${toneOf(state)}`}>
               <title>{`${label} (${p.role}): ${state}`}</title>
-              <rect width={NODE_W} height={NODE_H} rx={6} />
-              <text x={10} y={19} className="graph-title">
-                {label.length > 26 ? `${label.slice(0, 25)}…` : label}
+              <rect className="graph-box" width={NODE_W} height={NODE_H} rx={8} />
+              <rect className="graph-stripe" width={5} height={NODE_H} rx={2} />
+              <text x={14} y={20} className="graph-title">
+                {l1}
               </text>
-              <text x={10} y={36} className="graph-state">
-                {state} · {p.role}
+              {l2 ? (
+                <text x={14} y={35} className="graph-title">
+                  {l2}
+                </text>
+              ) : null}
+              <text x={14} y={NODE_H - 9} className="graph-state">
+                <tspan className="graph-state-word">{state}</tspan> · {p.role}
+                {task && task.attempt > 1 ? ` · ${t("tasks.attempt")} ${task.attempt}` : ""}
               </text>
             </g>
           );

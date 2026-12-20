@@ -58,13 +58,18 @@ def list_events(
     limit: Annotated[int, Query(ge=1, le=1000)] = 100,
     project_id: str | None = None,
     topic: str | None = None,
+    latest: Annotated[
+        bool, Query(description="Return the last `limit` events (still oldest first).")
+    ] = False,
 ) -> list[EventOut]:
-    stmt = select(Event).where(Event.seq > after).order_by(Event.seq).limit(limit)
+    order = Event.seq.desc() if latest else Event.seq
+    stmt = select(Event).where(Event.seq > after).order_by(order).limit(limit)
     if project_id is not None:
         stmt = stmt.where(Event.project_id == project_id)
     if topic is not None:
         stmt = stmt.where(Event.topic == topic)
-    return [EventOut.model_validate(e) for e in session.scalars(stmt)]
+    rows = [EventOut.model_validate(e) for e in session.scalars(stmt)]
+    return rows[::-1] if latest else rows
 
 
 def _check_database(ctx: AppContext) -> Check:

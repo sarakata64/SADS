@@ -95,7 +95,7 @@ Pour chaque tâche dont les prérequis sont terminés, le planificateur suit ces
 Suivez l'avancement sur les pages Missions, Tâche et Exécutions du tableau de bord, actualisées en direct :
 - la page d'une mission montre une barre d'avancement et le plan sous forme de graphe des dépendances (un nœud par tâche, avec son état) ;
 - la page d'une tâche montre l'agent au travail en direct ;
-- la Vue d'ensemble liste tous les agents en train de travailler.
+- la Vue d'ensemble montre les chiffres clés, l'activité des agents en direct sur une frise chronologique (survolez une barre pour voir le modèle, la durée, le résultat et le coût), les tâches par état et les derniers événements écrits en phrases.
 
 Activez les notifications dans **Paramètres** pour être prévenu des plans à relire, des approbations et des tâches bloquées quand l'onglet est en arrière-plan. Depuis la CLI : `sads mission show <id>`, `sads task list --mission <id>` et `sads task show <id>`.
 

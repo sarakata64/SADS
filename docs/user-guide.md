@@ -88,7 +88,7 @@ For each task whose prerequisites are done, the scheduler takes these steps:
 
 **If the scheduler stops or crashes,** start it again. Interrupted tasks are recovered, and agents resume their session where possible.
 
-Follow progress on the dashboard's Missions, Task and Runs pages, which update live. A mission page shows a progress bar and the plan as a dependency graph (each node is a task, with its state). A task page shows the agent at work live while it runs, and the Overview lists every agent working right now. Turn on desktop notifications in Settings to hear about plans to review, approvals and blocked tasks while the tab is in the background. From the CLI, use `sads mission show <id>`, `sads task list --mission <id>` and `sads task show <id>`.
+Follow progress on the dashboard's Missions, Task and Runs pages, which update live. A mission page shows a progress bar, the plan as a dependency graph (each node is a task, tinted by its state, and pulsing while an agent works on it) and every agent session of the mission on a timeline. A task page shows the agent at work live while it runs. The Overview shows the key figures, a live timeline of agent sessions (hover a bar for its model, duration, outcome and cost), tasks by state, and the latest events written as sentences. Turn on desktop notifications in Settings to hear about plans to review, approvals and blocked tasks while the tab is in the background. From the CLI, use `sads mission show <id>`, `sads task list --mission <id>` and `sads task show <id>`.
 
 ## 4. Verify and deliver
 
