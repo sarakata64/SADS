@@ -24,6 +24,13 @@ def _register_work_commands() -> None:
     app.add_typer(mission_app, name="mission")
     app.add_typer(task_app, name="task")
 
+    from sads.cli_agents import plan_auto, provider_app, run_scheduler, secret_app
+
+    app.add_typer(provider_app, name="provider")
+    app.add_typer(secret_app, name="secret")
+    mission_app.command("plan-auto")(plan_auto)
+    app.command("run")(run_scheduler)
+
 
 _register_work_commands()
 

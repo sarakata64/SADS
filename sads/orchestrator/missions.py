@@ -90,6 +90,26 @@ def attach_plan(
     if mission.status not in (MissionStatus.DRAFT, MissionStatus.PLANNING):
         raise PlanError(f"mission is {mission.status}; a plan can only be attached before approval")
 
+    from sads.agents.roles import dispatchable_roles
+
+    allowed_roles = set(dispatchable_roles())
+    unknown_roles = sorted({t.role for t in plan.tasks if t.role not in allowed_roles})
+    if unknown_roles:
+        raise PlanError(
+            f"unknown or non-dispatchable roles {unknown_roles}; allowed: {sorted(allowed_roles)}"
+        )
+
+    from sads.providers.types import Capability
+
+    known_caps = {c.value for c in Capability}
+    for planned in plan.tasks:
+        bad = sorted(set(planned.required_capabilities) - known_caps)
+        if bad:
+            raise PlanError(
+                f"task '{planned.key}' requires unknown capabilities {bad}; "
+                f"known: {sorted(known_caps)}"
+            )
+
     mandatory = config.mandatory_gates()
     for planned in plan.tasks:
         if planned.required_gates is not None:

@@ -60,6 +60,8 @@ class Lease:
 class StageOutcome:
     next_state: TaskState | None
     detail: str = ""
+    # Provider outage or quota: retry later without consuming one of the task's attempts.
+    retry_after_s: float | None = None
 
     @classmethod
     def ok(cls, next_state: TaskState, detail: str = "") -> StageOutcome:
@@ -68,6 +70,10 @@ class StageOutcome:
     @classmethod
     def fail(cls, detail: str) -> StageOutcome:
         return cls(None, detail)
+
+    @classmethod
+    def transient(cls, detail: str, retry_after_s: float) -> StageOutcome:
+        return cls(None, detail, retry_after_s)
 
 
 StageHandler = Callable[[Lease], Coroutine[Any, Any, StageOutcome]]
@@ -239,7 +245,13 @@ class Scheduler:
                 session.commit()  # someone else moved it (e.g. cancelled); drop our lease only
                 return
             if outcome.next_state is None:
-                self._fail(session, task, outcome.detail, actor=lease.owner)
+                self._fail(
+                    session,
+                    task,
+                    outcome.detail,
+                    actor=lease.owner,
+                    retry_after_s=outcome.retry_after_s,
+                )
             else:
                 try:
                     transition(
@@ -305,9 +317,29 @@ class Scheduler:
                 work.cancel()
                 return
 
-    def _fail(self, session: Session, task: Task, detail: str, *, actor: str) -> None:
+    def _fail(
+        self,
+        session: Session,
+        task: Task,
+        detail: str,
+        *,
+        actor: str,
+        retry_after_s: float | None = None,
+    ) -> None:
         task.last_error = detail[:10_000]
         transition(session, task, S.FAILED, actor=actor, reason=detail[:500])
+        if retry_after_s is not None:
+            # Not the task's fault: give the attempt back and wait for the provider.
+            task.attempt = max(task.attempt - 1, 0)
+            task.retry_at = self.clock() + timedelta(seconds=retry_after_s)
+            transition(
+                session,
+                task,
+                S.RETRY_WAIT,
+                actor=actor,
+                reason=f"provider unavailable; retry in {retry_after_s:.0f}s",
+            )
+            return
         if task.attempt < task.max_attempts:
             delay = min(
                 self.config.retry_base_seconds * 2 ** max(task.attempt - 1, 0),

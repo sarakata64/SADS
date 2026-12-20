@@ -1,0 +1,99 @@
+# SADS providers: copy to <SADS_HOME>/config/providers.yaml and keep the ones you use.
+#
+# Any LLM can drive SADS, local or remote:
+#   claude_code    the Claude Code CLI installed on this machine (agentic runtime)
+#   openai_compat  any OpenAI-compatible /chat/completions endpoint: OpenAI, Azure gateways,
+#                  Ollama, LM Studio, vLLM, llama.cpp server, OpenRouter, Mistral, Groq...
+#   anthropic      the Anthropic Messages API
+#   gemini         the Google Gemini API
+#   external_cli   any other coding-agent CLI (reduced control: scope is checked afterwards)
+#
+# Completion providers (openai_compat, anthropic, gemini) act as agents through SADS's own
+# tool loop when the model declares "tool_use".
+#
+# Secrets are never written here. api_key is a reference:
+#   env://VAR      read from an environment variable
+#   secret://name  read from the OS keychain (store it with: sads secret set name)
+#
+# data_location decides which projects may use a provider:
+#   public / internal projects   -> any provider
+#   confidential projects        -> self_hosted or local
+#   local-only projects          -> local
+#
+# Model ids and prices below are examples: use the ids and current prices your provider gives.
+# Verify each model with: sads provider test <id> --model <model>
+
+version: 1
+
+providers:
+  claude:
+    type: claude_code
+    command: claude
+    data_location: cloud
+    models:
+      opus: {capabilities: [long_context], rank: 10}
+      sonnet: {capabilities: [long_context], rank: 20}
+      haiku: {rank: 40}
+
+  ollama:
+    type: openai_compat
+    enabled: false
+    base_url: http://127.0.0.1:11434/v1
+    data_location: local
+    timeout_s: 1800
+    models:
+      qwen2.5-coder:14b:
+        capabilities: [tool_use]
+        context_window: 32768
+        rank: 60
+
+  openai:
+    type: openai_compat
+    enabled: false
+    base_url: https://api.openai.com/v1
+    api_key: env://OPENAI_API_KEY
+    max_tokens_param: max_completion_tokens
+    daily_budget_usd: 10
+    models:
+      gpt-4.1:
+        capabilities: [tool_use, structured_output, long_context, vision]
+        context_window: 1000000
+        pricing: {input_per_mtok: 2.0, output_per_mtok: 8.0}
+        rank: 30
+
+  anthropic-api:
+    type: anthropic
+    enabled: false
+    api_key: secret://anthropic
+    daily_budget_usd: 10
+    models:
+      claude-sonnet-5-5:
+        capabilities: [tool_use, long_context, vision]
+        context_window: 200000
+        pricing: {input_per_mtok: 3.0, output_per_mtok: 15.0}
+        rank: 20
+
+  gemini:
+    type: gemini
+    enabled: false
+    api_key: env://GEMINI_API_KEY
+    models:
+      gemini-2.5-pro:
+        capabilities: [tool_use, long_context, vision]
+        context_window: 1000000
+        pricing: {input_per_mtok: 1.25, output_per_mtok: 10.0}
+        rank: 30
+
+  aider:
+    type: external_cli
+    enabled: false
+    command_template: [aider, --yes-always, --no-auto-commits, --message-file, "{prompt_file}"]
+    inherit_env: [OPENAI_API_KEY]
+    models:
+      default: {rank: 80}
+
+routing:
+  strategy: quality          # quality | cost | local-first
+  preferences: []            # e.g. [claude/sonnet, ollama]
+  role_overrides: {}         # e.g. {code-reviewer: openai/gpt-4.1}
+  require_verified: false    # true: only route to models that passed 'sads provider test'

@@ -130,6 +130,7 @@ class Task(TimestampMixin, Base):
     branch: Mapped[str | None] = mapped_column(String(300), default=None)
     worktree_path: Mapped[str | None] = mapped_column(Text, default=None)
     head_commit: Mapped[str | None] = mapped_column(String(64), default=None)
+    base_commit: Mapped[str | None] = mapped_column(String(64), default=None)
     lease_owner: Mapped[str | None] = mapped_column(String(200), default=None)
     lease_expires_at: Mapped[datetime | None] = mapped_column(default=None)
     plan_key: Mapped[str | None] = mapped_column(String(64), default=None)
@@ -169,10 +170,20 @@ class Run(Base):
     __tablename__ = "runs"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
-    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), index=True)
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id"), index=True, default=None)
+    mission_id: Mapped[str | None] = mapped_column(
+        ForeignKey("missions.id"), index=True, default=None
+    )
+    project_id: Mapped[str | None] = mapped_column(String(32), index=True, default=None)
+    purpose: Mapped[str] = mapped_column(String(32), default="task")  # task | planning | review
+    role: Mapped[str] = mapped_column(String(64), default="")
     provider_id: Mapped[str] = mapped_column(String(100))
     model: Mapped[str] = mapped_column(String(200))
     runtime: Mapped[str] = mapped_column(String(32))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(Text, default="")
+    denials: Mapped[list[str]] = mapped_column(default=list)
+    cost_is_estimate: Mapped[bool] = mapped_column(default=True)
     session_id: Mapped[str | None] = mapped_column(String(64), default=None)
     pid: Mapped[int | None] = mapped_column(Integer, default=None)
     pid_create_time: Mapped[float | None] = mapped_column(Float, default=None)
@@ -185,6 +196,19 @@ class Run(Base):
     cost_estimate: Mapped[float] = mapped_column(Float, default=0.0)
     transcript_path: Mapped[str | None] = mapped_column(Text, default=None)
     outcome: Mapped[RunOutcome] = mapped_column(_enum(RunOutcome), default=RunOutcome.RUNNING)
+
+
+class ProviderVerification(Base):
+    """Result of a live probe (`sads provider test`) on this installation."""
+
+    __tablename__ = "provider_verifications"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    provider_id: Mapped[str] = mapped_column(String(100), index=True)
+    model: Mapped[str] = mapped_column(String(200))
+    ok: Mapped[bool] = mapped_column()
+    checks: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class GateResult(Base):

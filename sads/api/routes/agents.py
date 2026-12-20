@@ -1,0 +1,123 @@
+"""Providers (list, live probe) and automatic mission planning."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any
+
+from fastapi import APIRouter, status
+from sqlalchemy import select
+
+from sads.api.deps import AppContext, Ctx, ReadSession
+from sads.core.enums import MissionStatus
+from sads.core.errors import NotFoundError, SADSError
+from sads.db.models import Mission, ProviderVerification
+from sads.db.session import write_session
+from sads.orchestrator.dispatch import AgentServices, create_agent_services, record_probe
+from sads.providers.config import load_providers
+from sads.providers.registry import ProviderRegistry
+
+router = APIRouter()
+log = logging.getLogger(__name__)
+
+
+def _registry(ctx: AppContext) -> ProviderRegistry:
+    registry = ctx.services.get("registry")
+    if isinstance(registry, ProviderRegistry):
+        return registry
+    return ProviderRegistry(load_providers(ctx.settings.home))
+
+
+def _agent_services(ctx: AppContext) -> AgentServices:
+    existing = ctx.services.get("agents")
+    if isinstance(existing, AgentServices):
+        return existing
+    services = create_agent_services(
+        ctx.settings, ctx.session_factory, registry=_registry(ctx), bus=ctx.bus
+    )
+    ctx.services["agents"] = services
+    return services
+
+
+def _verification(ok: bool | None) -> str:
+    if ok is None:
+        return "unverified"
+    return "live-verified" if ok else "failed"
+
+
+@router.get("/providers", tags=["providers"])
+def list_providers(ctx: Ctx, session: ReadSession) -> list[dict[str, Any]]:
+    registry = _registry(ctx)
+    latest: dict[tuple[str, str], bool] = {}
+    for row in session.scalars(
+        select(ProviderVerification).order_by(ProviderVerification.created_at)
+    ):
+        latest[(row.provider_id, row.model)] = row.ok
+    out = []
+    for pid, spec in registry.config.providers.items():
+        out.append(
+            {
+                "id": pid,
+                "type": spec.type,
+                "enabled": spec.enabled,
+                "data_location": spec.data_location.value,
+                "description": spec.description,
+                "has_api_key": spec.api_key is not None,  # the reference itself is not exposed
+                "daily_budget_usd": spec.daily_budget_usd,
+                "models": [
+                    {
+                        "name": model,
+                        "runtime": spec.runtime_for(model),
+                        "capabilities": sorted(c.value for c in spec.capabilities(model)),
+                        "rank": m.rank,
+                        "verification": _verification(latest.get((pid, model))),
+                    }
+                    for model, m in spec.models.items()
+                ],
+            }
+        )
+    return out
+
+
+@router.post("/providers/{provider_id}/models/{model}/test", tags=["providers"])
+async def test_provider(provider_id: str, model: str, ctx: Ctx) -> dict[str, Any]:
+    registry = _registry(ctx)
+    spec = registry.spec(provider_id)
+    if model not in spec.models:
+        raise NotFoundError(f"provider '{provider_id}' has no model '{model}'")
+    result = await registry.probe(provider_id, model)
+
+    def store() -> None:
+        with write_session(ctx.session_factory) as s:
+            record_probe(s, provider_id, model, result.ok, result.checks)
+            s.commit()
+
+    await asyncio.to_thread(store)
+    return {"ok": result.ok, "checks": result.checks, "duration_s": round(result.duration_s, 2)}
+
+
+@router.post(
+    "/missions/{mission_id}/plan-auto", status_code=status.HTTP_202_ACCEPTED, tags=["missions"]
+)
+async def plan_auto(mission_id: str, ctx: Ctx, session: ReadSession) -> dict[str, str]:
+    from sads.orchestrator.planner import plan_mission
+
+    mission = session.get(Mission, mission_id)
+    if mission is None:
+        raise NotFoundError(f"no mission '{mission_id}'")
+    if mission.status is not MissionStatus.DRAFT:
+        raise SADSError(f"mission is {mission.status}; only draft missions can be planned")
+    services = _agent_services(ctx)
+    jobs: set[asyncio.Task[Any]] = ctx.services.setdefault("planning_jobs", set())
+
+    async def job() -> None:
+        try:
+            await plan_mission(services, mission_id)
+        except Exception:  # the failure is recorded as a mission event by the planner
+            log.exception("automatic planning failed", extra={"mission_id": mission_id})
+
+    task = asyncio.create_task(job())
+    jobs.add(task)
+    task.add_done_callback(jobs.discard)
+    return {"status": "planning", "mission_id": mission_id}

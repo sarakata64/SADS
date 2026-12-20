@@ -130,7 +130,13 @@ Every transition is one DB transaction that also writes an `Event`. Illegal tran
   - provider health.
 
   It takes a DB lease before starting a task.
-- **Dispatch.** The router chooses provider and model (section 7). The role is rendered for the runtime. A worktree is prepared and the run is started.
+- **Dispatch** (`sads.orchestrator.dispatch.AgentStage`, the `READY` stage handler):
+  1. The router chooses provider and model (section 7).
+  2. The task's worktree is prepared and a per-run policy file is written to `SADS_HOME/runs/<run>/`.
+  3. The system prompt is assembled from the role, its skills, the project's instructions, the effective write scope and the declared gates. The task prompt holds the spec, the acceptance criteria, the previous failure (on retry) and the handoff summaries of prerequisite tasks.
+  4. After the run, SADS commits what the agent left under its own identity, ingests the hook's decisions into the audit chain and checks every changed path against the role's write scope.
+  5. If a path is out of scope, the run's commit is kept under `refs/sads/rejected/<run>` and the task branch goes back to where it was before the run. The task fails with the list of offending paths.
+  6. Otherwise the task moves to `GATING`.
 - **Timeouts and limits.** Each run has a wall-clock limit, an idle-output limit and a max-turns limit. On expiry the whole process tree is killed through `psutil`.
 - **Retry.** Retries use exponential backoff, and the retry prompt includes the failure evidence. A rate-limit or quota error opens a circuit breaker on that provider instead of consuming attempts.
 - **Agent communication.** Agents communicate through artifacts the orchestrator controls: task handoff summaries, commits, review findings, and a per-mission message board injected into dependent tasks' prompts.
@@ -151,7 +157,7 @@ A **runtime** is what actually performs an agent task inside a worktree. There a
 | Runtime | What it drives | Policy enforcement | Session resume |
 |---|---|---|---|
 | `claude_code` | The Claude Code CLI in headless mode (`claude -p --output-format stream-json`) | **Before execution**: Claude Code PreToolUse hook calls the SADS policy engine | yes (`--session-id` / `--resume`) |
-| `sads_agent` | SADS's **built-in agent loop** over *any* completion model that supports tool calling | **Before execution**: SADS executes every tool itself | yes (transcript stored in DB) |
+| `sads_agent` | SADS's **built-in agent loop** over *any* completion model that supports tool calling | **Before execution**: SADS executes every tool itself | yes (JSONL transcript in `SADS_HOME/transcripts`, replayed on resume) |
 | `external_cli` | Any other agentic CLI declared in config (e.g. Codex CLI, Gemini CLI, Copilot CLI, Aider) through a command template | **After execution only**: worktree isolation + diff scope check + gates. Marked "reduced control" in the UI | no |
 
 A **model adapter** speaks one HTTP protocol, and the `sads_agent` runtime uses it. Adapters are also used for planning, review, summarisation and embeddings:
@@ -174,66 +180,69 @@ Providers are declared in YAML. There are two layers:
 - `configs/providers.example.yaml` in the repo documents every option.
 - `SADS_HOME/config/providers.yaml` is the user's actual configuration. It is machine-specific and never committed.
 
-The dashboard and CLI (`sads provider add|list|test|enable|disable`) edit the same file.
+The CLI offers `sads provider list`, `sads provider test <id> [--model m]` and `sads provider init-claude`. Secrets go to the OS keychain with `sads secret set <name>`. Other changes are made by editing the file. The API exposes `GET /api/v1/providers` and `POST /api/v1/providers/{id}/models/{model}/test`.
+
+Each provider has a `type`: `claude_code`, `external_cli` (runtimes), or `openai_compat`, `anthropic`, `gemini` (adapters). A model of an adapter type runs under `sads_agent` when it declares `tool_use`; otherwise it is completion-only and cannot be dispatched as an agent.
 
 ```yaml
+version: 1
 providers:
-  claude-code:                       # id chosen by the user
-    runtime: claude_code
-    enabled: true
+  claude:                            # id chosen by the user
+    type: claude_code
     command: claude                  # path or name on PATH
     models:
-      sonnet: { capabilities: [edit_files, run_shell, tool_use, long_context, resumable_session, subagents] }
-      opus:   { capabilities: [edit_files, run_shell, tool_use, long_context, resumable_session, subagents] }
+      opus:  { capabilities: [long_context], rank: 10 }
+      haiku: { rank: 40 }
 
   team-gpu-server:                   # a remote self-hosted model
-    adapter: openai_compat
+    type: openai_compat
     base_url: https://llm.example.internal/v1
     api_key: secret://team-gpu-server     # OS keychain reference (or env://VAR_NAME)
     data_location: self_hosted            # cloud | self_hosted | local
+    daily_budget_usd: 5
     models:
       qwen-coder-32b:
         context_window: 131072
         capabilities: [tool_use, structured_output]
         pricing: { input_per_mtok: 0, output_per_mtok: 0 }
 
-  openai:
-    adapter: openai_compat
-    base_url: https://api.openai.com/v1
-    api_key: env://OPENAI_API_KEY
-    data_location: cloud
-    models:
-      <model-name>: { capabilities: [tool_use, structured_output, long_context, vision] }
-
   codex-cli:
-    runtime: external_cli
-    command_template: ["codex", "exec", "{prompt}"]
-    output: text
-    models: { default: { capabilities: [edit_files, run_shell] } }
+    type: external_cli
+    command_template: ["codex", "exec", "{prompt}"]   # {prompt}, {prompt_file}, {model}, {workspace}
+    models: { default: {} }
+
+routing:
+  strategy: quality                  # quality | cost | local-first
+  preferences: [claude/opus]         # 'provider' or 'provider/model', best first
+  role_overrides: { code-reviewer: team-gpu-server }
+  require_verified: false
 ```
+
+The capabilities a runtime adds (Claude Code: file edits, shell, tool use, structured output, sessions, sub-agents, web; `sads_agent`: file edits, shell, sessions; `external_cli`: file edits, shell) are added automatically and do not need to be declared.
 
 Rules:
 
 - **Secrets are never stored in YAML.** Only references are allowed: `secret://name` (keychain) or `env://VAR`.
-- **Capabilities are declared by the user and can be checked.** `sads provider test <id>` runs a live probe for tool calling, structured output and context size, and stores the measured result.
+- **Capabilities are declared by the user and can be checked.** `sads provider test <id>` runs a live probe: a short completion and, for models declaring `tool_use`, a tool call. For CLI runtimes it checks that the CLI runs (`--version`). The result is stored in `provider_verifications`.
 - A `sads_agent` provider counts as agentic: it gains `edit_files` / `run_shell` through SADS's own tools. This requires the model to support `tool_use`.
 
 ### 7.3 Routing
 
-1. Collect the task's `required_capabilities` from the role and plan.
-2. Keep only providers/models that are enabled, healthy and within budget.
-3. Keep only those whose capabilities are a superset of the requirement.
+1. Collect the task's `required_capabilities` from the role and plan. A role that writes adds `edit_files`, a role with shell access adds `run_shell`, a role with web access adds `web_access`.
+2. Keep only providers/models that are enabled, not paused by the circuit breaker, and within their daily budget.
+3. Keep only those whose capabilities are a superset of the requirement, and that can act as an agent.
 4. Keep only those the project's `allowed_providers` list permits.
-5. Keep only those whose `data_location` is compatible with the project classification. For example, `local-only` allows only `local` and `confidential` allows `local` and `self_hosted`, unless the project explicitly overrides this.
-6. Rank by the configured strategy: `quality` (user-ranked preference list), `cost`, `local-first` or `round-robin`.
+5. Keep only those whose `data_location` is compatible with the project classification: `local-only` allows only `local`, `confidential` allows `local` and `self_hosted`. **This filter is always applied; no override can bypass it.**
+6. With `require_verified: true`, keep only models whose last live probe passed.
+7. Rank by the user's `preferences` list, then by the strategy: `quality` (model `rank`), `cost` (declared price) or `local-first`.
 
-The order of precedence for overrides is: mission > role > project > global defaults (`configs/routing.yaml`).
+An explicit pin moves matching candidates to the front: a task or mission `provider_override` first, otherwise the role's entry in `routing.role_overrides`. A pin that is not eligible is an error, not a silent fallback.
 
 **Fallback** walks the remaining ranked list only, so it can never drop a capability or move confidential code to a cloud provider. Every routing decision is stored with its reason.
 
 ### 7.4 Costs and budgets
 
-Budgets can be set per run, task, mission, project, provider and day. Costs are computed from:
+Implemented today: a daily budget per provider (`daily_budget_usd`, summed from recorded runs) and a per-task budget (`budget.per_task_usd` in `.sads/project.yaml`, passed to Claude Code as `--max-budget-usd` and enforced turn by turn in `sads_agent`). Mission and project budgets come with monitoring (phase 8). Costs are computed from:
 
 - token usage reported by each provider;
 - the `pricing` declared in config.
@@ -242,15 +251,17 @@ CLI runtimes that report their own estimate (Claude Code) are recorded as such. 
 
 ### 7.5 Verification status
 
-Every provider shows one of three statuses in the dashboard:
+Every configured model shows one of three statuses (`sads provider list`, `GET /api/v1/providers`):
 
 | Status | Meaning |
 |---|---|
-| `live-verified <date>` | `sads provider test` passed against the real endpoint on this installation |
-| `contract-tested` | The adapter passed the SADS test suite against a protocol-faithful local test server, but has not been verified live on this installation |
-| `unverified` | Configured but never tested |
+| `live-verified` | The last `sads provider test` passed against the real endpoint on this installation |
+| `probe failed` | The last live probe failed |
+| `unverified` | Configured but never probed |
 
-Projects can refuse non-live-verified providers. SADS's own CI verifies Claude Code live. Every other adapter is contract-tested in CI, and the user verifies it live with their own credentials.
+Independently, every adapter and runtime is **contract-tested** in the SADS test suite against recorded wire formats (`httpx.MockTransport`, a fake `claude` CLI that replays the recorded stream-json and calls the real hook). Claude Code is also verified live by `uv run pytest -m live`. Other vendors are verified live by each user with their own credentials. `routing.require_verified: true` refuses unverified models.
+
+Known limits: Gemini models that require thought signatures to be echoed in multi-turn tool calls are not handled yet. On Windows, a Claude Code installed as an npm `claude.cmd` wrapper receives arguments through `cmd.exe`, which may mangle the JSON passed to `--json-schema`; the native installer's `claude.exe` is not affected.
 
 ---
 
@@ -260,8 +271,9 @@ Roles live in `agents/<role>.md`. YAML frontmatter declares:
 
 - `required_capabilities`;
 - `write_scope` (path globs, enforced by policy);
-- `tools`;
-- `default_permission_mode`;
+- `tools`: categories among `read`, `write`, `shell`, `web`;
+- `web`: whether web access is granted;
+- `dispatchable`: `false` for the Master Orchestrator, which is SADS's own code;
 - `skills`;
 - `independent: true` for reviewers.
 
@@ -340,7 +352,8 @@ The body is a provider-neutral prompt.
 |---|---|
 | Least privilege | Per-role tool allow/deny lists and write scopes. Claude Code never runs with `bypassPermissions`. `sads_agent` exposes only the tools the role allows |
 | Policy outside the model | One policy engine, used by the Claude Code PreToolUse hook (`python -m sads.security.hook`) and by the `sads_agent` tool executor. It checks write scope, command allow/deny rules and paths outside the worktree. Unknown tools are denied by default |
-| External CLIs | Run only in a worktree. After the run, any change outside the role's write scope fails the task. Marked "reduced control" |
+| External CLIs | Run only in a worktree with an allow-listed environment. After the run, any change outside the role's write scope fails the task and the work is quarantined under `refs/sads/rejected/<run>`. Flagged `reduced_control` on the run's events |
+| Shell commands | Denied: pushes, remote and global git config, hard resets, ref administration, privilege escalation, publishing, piping into a shell, network tools (unless the role has web access), any mention of `.git/`, `.sads/` or `.claude/`, any secret file name, and any argument path outside the worktree. The program itself may live anywhere (interpreters, compilers) |
 | Destructive operations | Force push, branch deletion, history rewrite on shared branches, recursive deletion outside the worktree, DB drops: denied and turned into an `Approval` request |
 | Protected branches | Enforced by `sads.vcs` and by the policy engine |
 | Secrets | Kept in the OS keychain and referenced, never inlined. Never placed in prompts. Injected only into gate processes that declare them. Redacted from logs |

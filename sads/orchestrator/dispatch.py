@@ -1,0 +1,480 @@
+"""Agent dispatch: the ``READY`` stage handler.
+
+For one leased task:
+1. Resolve the role and route to a provider/model (capabilities, classification,
+   budget, health).
+2. Prepare the task's git worktree and a per-run policy file.
+3. Run the agent runtime and stream its activity.
+4. Ingest the hook audit log into the hash-chained audit table, commit the agent's
+   changes, and verify every changed path against the role's write scope.
+5. Record the run (usage, cost, transcript, summary) and hand the task to ``GATING``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from datetime import time as dtime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from sads.agents.roles import Role, get_role, load_skills
+from sads.core.enums import RunOutcome, TaskState
+from sads.core.errors import NotFoundError
+from sads.core.settings import Settings
+from sads.db.models import Mission, Project, ProviderVerification, Run, Task, TaskDependency
+from sads.db.session import write_session
+from sads.db.types import utcnow
+from sads.orchestrator.events import EventBus, EventMessage, record_event
+from sads.orchestrator.scheduler import Lease, StageOutcome
+from sads.projects.config import ProjectConfig
+from sads.projects.registry import project_config
+from sads.providers.registry import ProviderRegistry
+from sads.providers.router import Candidate, NoProviderError, Router, RouteRequest
+from sads.providers.runtimes.base import AgentRunRequest, AgentRunResult, AgentRuntime
+from sads.providers.types import Capability
+from sads.security.audit import ingest_hook_log
+from sads.security.policy import PolicyEngine, RunPolicy
+from sads.vcs.worktree import Worktree, WorktreeManager
+
+PAUSE_ON_TRANSIENT_S = 300.0
+
+
+class CircuitBreaker:
+    """Pauses a provider after a rate-limit, quota or outage (per process)."""
+
+    def __init__(self) -> None:
+        self._until: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def pause(self, provider_id: str, seconds: float) -> None:
+        with self._lock:
+            self._until[provider_id] = max(
+                self._until.get(provider_id, 0.0), time.monotonic() + seconds
+            )
+
+    def remaining(self, provider_id: str) -> float:
+        with self._lock:
+            return max(0.0, self._until.get(provider_id, 0.0) - time.monotonic())
+
+    def is_paused(self, provider_id: str) -> bool:
+        return self.remaining(provider_id) > 0
+
+
+@dataclass
+class AgentServices:
+    settings: Settings
+    session_factory: sessionmaker[Session]
+    registry: ProviderRegistry
+    worktrees: WorktreeManager
+    breaker: CircuitBreaker = field(default_factory=CircuitBreaker)
+    bus: EventBus | None = None
+
+    def router(self) -> Router:
+        return Router(
+            self.registry,
+            spent_today=self._spent_today,
+            is_paused=self.breaker.is_paused,
+            is_verified=self._verified,
+        )
+
+    def _spent_today(self, provider_id: str) -> float:
+        midnight = datetime.combine(utcnow().date(), dtime(0), tzinfo=UTC)
+        with self.session_factory() as s:
+            total = s.scalar(
+                select(func.coalesce(func.sum(Run.cost_estimate), 0.0)).where(
+                    Run.provider_id == provider_id, Run.started_at >= midnight
+                )
+            )
+        return float(total or 0.0)
+
+    def _verified(self, provider_id: str, model: str) -> bool:
+        with self.session_factory() as s:
+            latest = s.scalar(
+                select(ProviderVerification)
+                .where(
+                    ProviderVerification.provider_id == provider_id,
+                    ProviderVerification.model == model,
+                )
+                .order_by(ProviderVerification.created_at.desc())
+                .limit(1)
+            )
+        return bool(latest and latest.ok)
+
+    def run_dir(self, run_id: str) -> Path:
+        path = self.settings.home / "runs" / run_id
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def publish_activity(self, run_id: str, project_id: str | None, event: dict[str, Any]) -> None:
+        if self.bus is not None:
+            self.bus.publish(
+                EventMessage(
+                    seq=0,
+                    ts=utcnow(),
+                    topic="run.activity",
+                    project_id=project_id,
+                    payload={"run_id": run_id, **event},
+                )
+            )
+
+
+def required_capabilities(role: Role, task: Task) -> set[Capability]:
+    caps = set(role.required_capabilities) | {Capability(c) for c in task.required_capabilities}
+    if role.writes:
+        caps.add(Capability.EDIT_FILES)
+    if "shell" in role.tools:
+        caps.add(Capability.RUN_SHELL)
+    if role.web:
+        caps.add(Capability.WEB_ACCESS)
+    return caps
+
+
+def build_system_prompt(role: Role, config: ProjectConfig) -> str:
+    skills = load_skills()
+    parts = [role.prompt]
+    for name in role.skills:
+        if name in skills:
+            parts.append(f"## Skill: {name}\n{skills[name].body}")
+    if config.instructions.strip():
+        parts.append(f"## Project instructions ({config.name})\n{config.instructions.strip()}")
+    if role.writes:
+        scope = role.effective_write_scope(config.write_scopes)
+        parts.append("## Your write scope\nYou may only modify paths matching: " + ", ".join(scope))
+    if config.gates:
+        gates = "\n".join(f"- {name}: `{' '.join(g.command)}`" for name, g in config.gates.items())
+        parts.append(f"## Quality gates SADS will run after you finish\n{gates}")
+    return "\n\n".join(parts)
+
+
+def build_task_prompt(task: Task, handoffs: list[tuple[str, str]]) -> str:
+    lines = [f"# Task: {task.title}", "", task.spec.strip() or "(no further specification)"]
+    if task.acceptance_criteria:
+        lines += ["", "## Acceptance criteria", *[f"- {c}" for c in task.acceptance_criteria]]
+    if task.last_error:
+        lines += [
+            "",
+            "## Previous attempt failed",
+            task.last_error[:4000],
+            "Fix the cause before anything else.",
+        ]
+    for title, summary in handoffs:
+        if summary.strip():
+            lines += ["", f"## Output of prerequisite task: {title}", summary.strip()[:4000]]
+    return "\n".join(lines)
+
+
+def _task_title(task_prompt: str) -> str:
+    return task_prompt.splitlines()[0].removeprefix("# Task: ")[:60]
+
+
+@dataclass
+class PreparedRun:
+    run_id: str
+    task_id: str
+    project_id: str
+    repo: Path
+    role: Role
+    candidate: Candidate
+    worktree: Worktree
+    base_commit: str
+    start_head: str
+    policy: RunPolicy
+    request: AgentRunRequest
+    runtime: AgentRuntime
+
+
+class AgentStage:
+    """Scheduler handler for ``READY`` tasks."""
+
+    def __init__(self, services: AgentServices) -> None:
+        self.services = services
+
+    async def __call__(self, lease: Lease) -> StageOutcome:
+        prepared = await asyncio.to_thread(self._prepare, lease)
+        if isinstance(prepared, StageOutcome):
+            return prepared
+        loop = asyncio.get_running_loop()
+        pending: list[asyncio.Future[None]] = []
+
+        def on_start(pid: int, create_time: float) -> None:
+            record = loop.run_in_executor(None, self._record_pid, prepared.run_id, pid, create_time)
+            pending.append(record)
+
+        def on_event(event: dict[str, Any]) -> None:
+            self.services.publish_activity(prepared.run_id, prepared.project_id, event)
+
+        prepared.request.on_start = on_start
+        prepared.request.on_event = on_event
+        try:
+            result = await prepared.runtime.run(prepared.request)
+        except asyncio.CancelledError:
+            await asyncio.to_thread(
+                self._close_run, prepared.run_id, RunOutcome.CANCELLED, "cancelled"
+            )
+            raise
+        except Exception as exc:  # runtime failure (e.g. CLI missing) is a failed attempt
+            result = AgentRunResult(ok=False, summary="", error=f"{type(exc).__name__}: {exc}")
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        return await asyncio.to_thread(self._finish, prepared, result)
+
+    # --- before the run --------------------------------------------------------------
+
+    def _prepare(self, lease: Lease) -> PreparedRun | StageOutcome:
+        services = self.services
+        with write_session(services.session_factory) as s:
+            task = s.get_one(Task, lease.task_id)
+            project = s.get_one(Project, task.project_id)
+            mission = s.get(Mission, task.mission_id) if task.mission_id else None
+            try:
+                role = get_role(task.role)
+            except NotFoundError as exc:
+                return StageOutcome.fail(str(exc))
+            if not role.dispatchable:
+                return StageOutcome.fail(f"role '{role.name}' cannot be dispatched to an agent")
+            config = project_config(project)
+            override = (task.provider_override or {}).get("provider") or (
+                (mission.provider_override or {}).get("provider") if mission else None
+            )
+            try:
+                decision = services.router().route(
+                    RouteRequest(
+                        capabilities=required_capabilities(role, task),
+                        classification=project.classification,
+                        role=role.name,
+                        allowed_providers=project.allowed_providers,
+                        override=override,
+                    )
+                )
+            except NoProviderError as exc:
+                paused = [
+                    p.split("/")[0] for p, why in exc.rejected.items() if why.startswith("paused")
+                ]
+                if paused:
+                    wait = (
+                        max(services.breaker.remaining(p) for p in paused) or PAUSE_ON_TRANSIENT_S
+                    )
+                    return StageOutcome.transient(str(exc), wait)
+                return StageOutcome.fail(str(exc))
+            candidate = decision.best
+            runtime = services.registry.runtime(candidate.provider_id, candidate.model)
+
+            base_ref = (mission.integration_branch if mission else None) or project.default_branch
+            worktree = services.worktrees.ensure(
+                Path(project.repo_path), project.name, task.id, task.title, base_ref
+            )
+            task.branch = worktree.branch
+            task.worktree_path = str(worktree.path)
+            if worktree.created or not task.base_commit:
+                task.base_commit = worktree.base_commit
+
+            run = Run(
+                task_id=task.id,
+                mission_id=task.mission_id,
+                project_id=project.id,
+                purpose="task",
+                role=role.name,
+                provider_id=candidate.provider_id,
+                model=candidate.model,
+                runtime=candidate.runtime,
+                session_id=str(uuid.uuid4()) if candidate.runtime == "claude_code" else None,
+            )
+            s.add(run)
+            s.flush()
+            run_dir = services.run_dir(run.id)
+            policy = RunPolicy(
+                run_id=run.id,
+                project_id=project.id,
+                role=role.name,
+                workspace=str(worktree.path),
+                write_globs=role.effective_write_scope(config.write_scopes),
+                tools=list(role.tools),
+                allow_web=role.web,
+                protected_branches=list(project.protected_branches),
+                audit_log=str(run_dir / "audit.jsonl"),
+            )
+            policy_path = run_dir / "policy.json"
+            policy.save(policy_path)
+            transcript = services.settings.transcripts_dir / f"{run.id}.jsonl"
+            run.transcript_path = str(transcript)
+            handoffs = [
+                (t.title, t.handoff)
+                for t in s.scalars(
+                    select(Task)
+                    .join(TaskDependency, TaskDependency.depends_on_id == Task.id)
+                    .where(TaskDependency.task_id == task.id)
+                )
+            ]
+            request = AgentRunRequest(
+                run_id=run.id,
+                provider_id=candidate.provider_id,
+                model=candidate.model,
+                workspace=worktree.path,
+                system_prompt=build_system_prompt(role, config),
+                task_prompt=build_task_prompt(task, handoffs),
+                policy=policy,
+                policy_path=policy_path,
+                transcript_path=transcript,
+                timeout_s=task.timeout_s,
+                budget_usd=config.budget.get("per_task_usd"),
+                session_id=run.session_id,
+            )
+            record_event(
+                s,
+                "run.started",
+                {
+                    "run_id": run.id,
+                    "task_id": task.id,
+                    "provider": candidate.ref,
+                    "runtime": candidate.runtime,
+                    "role": role.name,
+                    "reduced_control": candidate.runtime == "external_cli",
+                },
+                project_id=project.id,
+            )
+            s.commit()
+            return PreparedRun(
+                run.id,
+                task.id,
+                project.id,
+                Path(project.repo_path),
+                role,
+                candidate,
+                worktree,
+                task.base_commit or worktree.base_commit,
+                services.worktrees.head(worktree.path),
+                policy,
+                request,
+                runtime,
+            )
+
+    def _record_pid(self, run_id: str, pid: int, create_time: float) -> None:
+        with write_session(self.services.session_factory) as s:
+            run = s.get(Run, run_id)
+            if run is not None:
+                run.pid = pid
+                run.pid_create_time = create_time
+                run.heartbeat_at = utcnow()
+                s.commit()
+
+    def _close_run(self, run_id: str, outcome: RunOutcome, error: str) -> None:
+        with write_session(self.services.session_factory) as s:
+            run = s.get(Run, run_id)
+            if run is not None and run.outcome is RunOutcome.RUNNING:
+                run.outcome = outcome
+                run.error = error
+                run.ended_at = utcnow()
+                s.commit()
+
+    # --- after the run ---------------------------------------------------------------
+
+    def _finish(self, prepared: PreparedRun, result: AgentRunResult) -> StageOutcome:
+        services = self.services
+        wt = prepared.worktree
+        head = services.worktrees.commit_all(
+            wt.path,
+            f"{prepared.role.title}: {_task_title(prepared.request.task_prompt)}\n\n"
+            f"SADS task {prepared.task_id}, run {prepared.run_id}, {prepared.candidate.ref}",
+        )
+        changed = services.worktrees.changed_files(wt.path, prepared.base_commit)
+        violations = PolicyEngine(prepared.policy).check_changed_paths(changed)
+        quarantined = None
+        if violations:
+            # Keep the rejected work under a ref for inspection; the task branch goes back
+            # to where it was before this run, so a retry starts clean.
+            quarantined = services.worktrees.quarantine(
+                wt.path, prepared.run_id, prepared.start_head
+            )
+            head = prepared.start_head
+        with write_session(services.session_factory) as s:
+            task = s.get_one(Task, prepared.task_id)
+            audit = ingest_hook_log(
+                s, Path(prepared.policy.audit_log or ""), actor=f"agent:{prepared.role.name}"
+            )
+            run = s.get_one(Run, prepared.run_id)
+            run.ended_at = utcnow()
+            run.exit_code = result.exit_code
+            run.tokens_in = result.usage.input_tokens
+            run.tokens_out = result.usage.output_tokens
+            run.cost_estimate = result.cost_usd
+            run.cost_is_estimate = result.cost_is_estimate
+            run.session_id = result.session_id or run.session_id
+            run.summary = result.summary[:20_000]
+            run.error = result.error[:10_000]
+            run.denials = [*result.denials, *[f"{d.target}: {d.reason}" for d in violations]]
+            if result.ok and not violations:
+                run.outcome = RunOutcome.SUCCEEDED
+            elif result.error.startswith("timed out"):
+                run.outcome = RunOutcome.TIMED_OUT
+            else:
+                run.outcome = RunOutcome.FAILED
+            task.head_commit = head
+            task.handoff = result.summary[:20_000]
+            denied = sum(1 for r in audit if r.get("decision") == "deny")
+            record_event(
+                s,
+                "run.finished",
+                {
+                    "run_id": run.id,
+                    "task_id": task.id,
+                    "outcome": run.outcome.value,
+                    "changed_files": len(changed),
+                    "denied_actions": denied,
+                    "cost_usd": result.cost_usd,
+                    "head": head,
+                    "quarantined_ref": quarantined,
+                },
+                project_id=task.project_id,
+            )
+            s.commit()
+
+        if result.transient:
+            services.breaker.pause(prepared.candidate.provider_id, PAUSE_ON_TRANSIENT_S)
+            return StageOutcome.transient(
+                f"provider {prepared.candidate.ref} unavailable: {result.error}",
+                PAUSE_ON_TRANSIENT_S,
+            )
+        if not result.ok:
+            return StageOutcome.fail(result.error or "the agent reported a failure")
+        if violations:
+            listing = "; ".join(f"{d.target}: {d.reason}" for d in violations[:10])
+            return StageOutcome.fail(
+                f"changes outside the role's write scope were rejected ({listing}); "
+                f"the run's work is kept at {quarantined}"
+            )
+        return StageOutcome.ok(TaskState.GATING, f"{len(changed)} files changed at {head[:12]}")
+
+
+def create_agent_services(
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    *,
+    registry: ProviderRegistry | None = None,
+    bus: EventBus | None = None,
+) -> AgentServices:
+    """Wire the dispatch services from ``SADS_HOME/config/providers.yaml``."""
+    from sads.providers.config import load_providers
+
+    settings.ensure_dirs()
+    return AgentServices(
+        settings=settings,
+        session_factory=session_factory,
+        registry=registry or ProviderRegistry(load_providers(settings.home)),
+        worktrees=WorktreeManager(settings.worktrees_dir),
+        bus=bus,
+    )
+
+
+def record_probe(
+    session: Session, provider_id: str, model: str, ok: bool, checks: dict[str, Any]
+) -> None:
+    session.add(ProviderVerification(provider_id=provider_id, model=model, ok=ok, checks=checks))
+    record_event(session, "provider.verified", {"provider": provider_id, "model": model, "ok": ok})

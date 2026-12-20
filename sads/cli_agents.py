@@ -1,0 +1,234 @@
+"""CLI commands for providers, secrets, automatic planning and the agent scheduler."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import signal
+from typing import Annotated
+
+import typer
+
+from sads.core.errors import SADSError
+from sads.core.settings import Settings
+
+provider_app = typer.Typer(help="Configure and verify LLM providers.", no_args_is_help=True)
+secret_app = typer.Typer(help="Secrets in the OS keychain (service 'sads').", no_args_is_help=True)
+
+
+def _fail(exc: Exception) -> typer.Exit:
+    typer.echo(f"error: {exc}", err=True)
+    return typer.Exit(code=1)
+
+
+# --- providers -------------------------------------------------------------------------
+
+
+@provider_app.command("list")
+def provider_list() -> None:
+    """List configured providers, their models, runtime and last verification."""
+    from sqlalchemy import select
+
+    from sads.db.models import ProviderVerification
+    from sads.db.session import create_db_engine, create_session_factory
+    from sads.providers.config import load_providers, providers_path
+
+    settings = Settings()
+    try:
+        config = load_providers(settings.home)
+    except SADSError as exc:
+        raise _fail(exc) from exc
+    if not config.providers:
+        typer.echo(f"no providers configured ({providers_path(settings.home)})")
+        typer.echo("start with 'sads provider init-claude' or copy configs/providers.example.yaml")
+        return
+    verified: dict[tuple[str, str], bool] = {}
+    engine = create_db_engine(settings.effective_database_url)
+    try:
+        with create_session_factory(engine)() as s:
+            for row in s.scalars(
+                select(ProviderVerification).order_by(ProviderVerification.created_at)
+            ):
+                verified[(row.provider_id, row.model)] = row.ok
+    except Exception:  # database not initialised yet: verification state is simply unknown
+        verified = {}
+    finally:
+        engine.dispose()
+    for pid, spec in config.providers.items():
+        state = "enabled" if spec.enabled else "disabled"
+        typer.echo(f"{pid}  [{spec.type}, {spec.data_location}, {state}]")
+        for model in spec.models:
+            seen = verified.get((pid, model))
+            status = "unverified" if seen is None else ("live-verified" if seen else "probe failed")
+            caps = ",".join(sorted(c.value for c in spec.capabilities(model)))
+            typer.echo(f"  {model:<28} runtime={spec.runtime_for(model):<12} {status:<14} {caps}")
+
+
+@provider_app.command("test")
+def provider_test(
+    provider_id: str,
+    model: Annotated[str | None, typer.Option(help="Model to probe (default: all).")] = None,
+) -> None:
+    """Probe a provider for real (a few tokens) and record the result."""
+    from sads.db.session import create_db_engine, create_session_factory, write_session
+    from sads.orchestrator.dispatch import record_probe
+    from sads.providers.config import load_providers
+    from sads.providers.registry import ProviderRegistry
+
+    settings = Settings()
+    try:
+        registry = ProviderRegistry(load_providers(settings.home))
+        spec = registry.spec(provider_id)
+    except SADSError as exc:
+        raise _fail(exc) from exc
+    models = [model] if model else list(spec.models)
+    engine = create_db_engine(settings.effective_database_url)
+    failed = False
+    try:
+        factory = create_session_factory(engine)
+        for name in models:
+            if name not in spec.models:
+                raise _fail(SADSError(f"provider '{provider_id}' has no model '{name}'"))
+            result = asyncio.run(registry.probe(provider_id, name))
+            with write_session(factory) as s:
+                record_probe(s, provider_id, name, result.ok, result.checks)
+                s.commit()
+            verdict = "ok" if result.ok else "FAILED"
+            typer.echo(
+                f"{provider_id}/{name}: {verdict} in {result.duration_s:.1f}s {result.checks}"
+            )
+            failed = failed or not result.ok
+    finally:
+        engine.dispose()
+    if failed:
+        raise typer.Exit(code=1)
+
+
+@provider_app.command("init-claude")
+def provider_init_claude(
+    provider_id: Annotated[str, typer.Option(help="Id for the provider.")] = "claude",
+    force: Annotated[bool, typer.Option(help="Replace an existing entry with this id.")] = False,
+) -> None:
+    """Add a provider that runs the locally installed Claude Code CLI."""
+    from sads.providers.config import (
+        ModelSpec,
+        ProviderSpec,
+        load_providers,
+        save_providers,
+    )
+    from sads.providers.types import Capability
+
+    settings = Settings()
+    try:
+        config = load_providers(settings.home)
+    except SADSError as exc:
+        raise _fail(exc) from exc
+    if provider_id in config.providers and not force:
+        raise _fail(SADSError(f"provider '{provider_id}' already exists (use --force)"))
+    reasoning = [Capability.LONG_CONTEXT]
+    config.providers[provider_id] = ProviderSpec(
+        type="claude_code",
+        description="Claude Code CLI installed on this machine",
+        command="claude",
+        models={
+            "opus": ModelSpec(capabilities=reasoning, rank=10),
+            "sonnet": ModelSpec(capabilities=reasoning, rank=20),
+            "haiku": ModelSpec(capabilities=[], rank=40),
+        },
+    )
+    path = save_providers(settings.home, config)
+    typer.echo(f"wrote {path}")
+    typer.echo(f"verify it with: sads provider test {provider_id} --model haiku")
+
+
+# --- secrets ---------------------------------------------------------------------------
+
+
+@secret_app.command("set")
+def secret_set(name: str) -> None:
+    """Store a secret in the OS keychain. Reference it as secret://<name>."""
+    import keyring
+
+    value = typer.prompt(f"value for {name}", hide_input=True, confirmation_prompt=True)
+    keyring.set_password("sads", name, value)
+    typer.echo(f"stored; reference it as secret://{name}")
+
+
+@secret_app.command("delete")
+def secret_delete(name: str) -> None:
+    import keyring
+    from keyring.errors import PasswordDeleteError
+
+    try:
+        keyring.delete_password("sads", name)
+    except PasswordDeleteError as exc:
+        raise _fail(SADSError(f"no secret '{name}'")) from exc
+    typer.echo("deleted")
+
+
+# --- planning and scheduling -----------------------------------------------------------
+
+
+def plan_auto(mission_id: str) -> None:
+    """Let the Project Manager role propose a plan (read-only), then wait for approval."""
+    from sads.db.session import create_db_engine, create_session_factory
+    from sads.orchestrator.dispatch import create_agent_services
+    from sads.orchestrator.planner import plan_mission
+
+    settings = Settings()
+    engine = create_db_engine(settings.effective_database_url)
+    try:
+        services = create_agent_services(settings, create_session_factory(engine))
+        tasks = asyncio.run(plan_mission(services, mission_id))
+    except SADSError as exc:
+        raise _fail(exc) from exc
+    finally:
+        engine.dispose()
+    for task in tasks:
+        typer.echo(f"{task.id}  {task.plan_key:<20} {task.role:<20} {task.title}")
+    typer.echo("plan attached; review it, then: sads mission approve " + mission_id)
+
+
+def run_scheduler(
+    max_concurrency: Annotated[int, typer.Option(min=1, max=16)] = 2,
+) -> None:
+    """Run the scheduler: dispatch READY tasks to agents until Ctrl+C."""
+    from sads.core.enums import TaskState
+    from sads.core.logging import configure_logging
+    from sads.db.session import create_db_engine, create_session_factory
+    from sads.orchestrator.dispatch import AgentStage, create_agent_services
+    from sads.orchestrator.scheduler import Scheduler, SchedulerConfig
+
+    settings = Settings()
+    configure_logging(settings)
+    engine = create_db_engine(settings.effective_database_url)
+    factory = create_session_factory(engine)
+    try:
+        services = create_agent_services(settings, factory)
+    except SADSError as exc:
+        engine.dispose()
+        raise _fail(exc) from exc
+    scheduler = Scheduler(
+        factory,
+        {TaskState.READY: AgentStage(services)},
+        SchedulerConfig(max_concurrency=max_concurrency),
+    )
+
+    async def main() -> None:
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            with contextlib.suppress(NotImplementedError, RuntimeError):
+                loop.add_signal_handler(sig, stop.set)
+        typer.echo(f"scheduler {scheduler.worker_id} running; Ctrl+C to stop")
+        try:
+            await scheduler.run_forever(stop)
+        finally:
+            await scheduler.drain()
+
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        typer.echo("stopped")
+    finally:
+        engine.dispose()
