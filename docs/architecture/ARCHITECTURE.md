@@ -370,7 +370,7 @@ The body is a provider-neutral prompt.
 | Protected branches | Enforced by `sads.vcs` and by the policy engine |
 | Secrets | Kept in the OS keychain (`sads secret set`) or the environment and referenced (`secret://`, `env://`), never inlined. Never placed in prompts. Injected only into gate processes that declare them, and masked in gate logs. The built-in scanner blocks secrets in changes. The API token lives in `SADS_HOME/config/api_token` (mode 0600 on POSIX; on Windows, protected by the user profile ACL), not the keychain |
 | Auditing | Append-only, hash-chained `audit_events`. `sads audit verify` (exit code 2 when broken) and `GET /api/v1/audit/verify` check the chain and report the first broken record |
-| API | Bound to 127.0.0.1 by default. Random 256-bit bearer token created at install. Same token for WebSocket. Strict CORS |
+| API | Bound to 127.0.0.1 by default. Random 256-bit bearer token created at install. The WebSocket takes the same token in its first message, never in the URL. No CORS: the dashboard is served from the API's own origin, under a strict CSP |
 | Data classification | Enforced by the router (section 7.3) |
 | Resource limits | Concurrency caps, timeouts, max turns, budget caps, output-size caps |
 | Network | Web tools denied except for the Research role. Gates can run in Docker with `--network none` |
@@ -401,21 +401,25 @@ The body is a provider-neutral prompt.
 
 ## 14. Dashboard
 
-The dashboard pages are:
+A React + TypeScript single-page app in `dashboard/`, built with Vite into `dashboard/dist`. `sads serve` serves it at `/` on the API's own origin when the build exists (`SADS_DASHBOARD_DIR` overrides the location).
 
-- Overview
-- Projects
-- Missions & Tasks (DAG + board)
-- Runs (live stream, transcripts)
-- Quality (gate evidence)
-- Security (audit, denials)
-- Costs
-- Approvals (with diff preview)
-- Knowledge
-- **Providers** (add/edit/test, verification status, routing preferences)
-- Settings
-
-The UI is in English and French (i18n).
+- **No other origin.** The page talks only to `/api/v1` on the same host. A strict CSP (`default-src 'self'`, no inline scripts or styles, `frame-ancestors 'none'`) is set on every non-API response. React escapes all text, including transcripts and diffs.
+- **Authentication.** The user pastes the API token, which is checked before it is stored, and kept in `sessionStorage` only (gone when the tab closes, never in a URL). A 401 forgets it.
+- **Live updates.** `WS /api/v1/ws` authenticates with its first message (`{"token", "after"}`), so the token never appears in a URL or access log. The socket streams rows of the `events` table by sequence number, which covers events committed by other processes, such as the scheduler started by `sads run`. A reconnecting client resumes after the last sequence it saw. Pages reload their data when an event arrives. An active run's transcript is polled, because agent activity is written to the transcript, not to the event table.
+- **Pages:**
+  - Overview: health checks, tasks by state, pending approvals, live events.
+  - Projects: list and register.
+  - Missions & tasks: create, auto-plan, approve the plan, cancel, verify the integration, request delivery, a task board by pipeline stage, dependencies, and task detail with requeue/cancel, runs and gate evidence.
+  - Runs: outcome, tokens, cost, refused actions, transcript.
+  - Quality: gate results with logs and SHA-256.
+  - Security: audit-chain verification, the audit log with a refusals filter.
+  - Costs: per day and model; estimates are flagged.
+  - Approvals: a preview of what approval allows (the exact command, or the diff a delivery applies), then approve or reject with a reason.
+  - Providers: models, capabilities, verification status, live test after a cost warning. Providers are edited in `providers.yaml`.
+  - Settings: language, version, disconnect.
+- **Observation API** used by the pages: `GET /runs`, `/runs/{id}`, `/runs/{id}/transcript`, `/gates`, `/gates/{id}/log`, `/audit`, `/costs`, `/approvals/{id}/preview`. Transcripts and logs are served only from inside `SADS_HOME`, whatever path a row holds.
+- **Languages.** English and French. The French dictionary is type-checked against the English one, so a missing key fails the build. The choice is remembered in `localStorage`.
+- **Knowledge page:** phase 8.
 
 ---
 

@@ -1,0 +1,175 @@
+import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type Event, checkToken, getToken, setToken, subscribe } from "./api";
+import { I18nContext, type Lang, type MessageKey, initialLang, translate, useI18n } from "./i18n";
+import { Approvals } from "./pages/Approvals";
+import { Costs } from "./pages/Costs";
+import { Missions } from "./pages/Missions";
+import { Overview } from "./pages/Overview";
+import { Projects } from "./pages/Projects";
+import { Providers } from "./pages/Providers";
+import { Quality } from "./pages/Quality";
+import { Runs } from "./pages/Runs";
+import { Security } from "./pages/Security";
+import { Settings } from "./pages/Settings";
+import { TaskPage } from "./pages/Task";
+import { LiveContext } from "./ui";
+
+const PAGES: { path: string; key: MessageKey }[] = [
+  { path: "overview", key: "nav.overview" },
+  { path: "projects", key: "nav.projects" },
+  { path: "missions", key: "nav.missions" },
+  { path: "runs", key: "nav.runs" },
+  { path: "quality", key: "nav.quality" },
+  { path: "security", key: "nav.security" },
+  { path: "costs", key: "nav.costs" },
+  { path: "approvals", key: "nav.approvals" },
+  { path: "providers", key: "nav.providers" },
+  { path: "settings", key: "nav.settings" },
+];
+
+function useRoute(): string[] {
+  const read = () => location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const onChange = () => setRoute(read());
+    window.addEventListener("hashchange", onChange);
+    return () => window.removeEventListener("hashchange", onChange);
+  }, []);
+  return route;
+}
+
+function useToken(): string | null {
+  const [token, set] = useState(getToken);
+  useEffect(() => {
+    const onChange = () => set(getToken());
+    window.addEventListener("sads-auth", onChange);
+    return () => window.removeEventListener("sads-auth", onChange);
+  }, []);
+  return token;
+}
+
+export function App() {
+  const [lang, setLangState] = useState<Lang>(initialLang);
+  const i18n = useMemo(
+    () => ({
+      lang,
+      setLang: (next: Lang) => {
+        localStorage.setItem("sads.lang", next);
+        setLangState(next);
+      },
+      t: (key: MessageKey, vars?: Record<string, string | number>) => translate(lang, key, vars),
+    }),
+    [lang],
+  );
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+  const token = useToken();
+  return (
+    <I18nContext.Provider value={i18n}>
+      {token ? <Shell /> : <Login />}
+    </I18nContext.Provider>
+  );
+}
+
+function Login() {
+  const { t } = useI18n();
+  const [value, setValue] = useState("");
+  const [error, setError] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const token = value.trim();
+    // Check before storing: a refused token must not mount the shell.
+    if (await checkToken(token).catch(() => false)) setToken(token);
+    else setError(true);
+  };
+  return (
+    <main className="login">
+      <form onSubmit={submit} className="card">
+        <h1>{t("login.title")}</h1>
+        <p className="muted">{t("login.help")}</p>
+        <label>
+          {t("login.token")}
+          <input
+            type="password"
+            autoComplete="off"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            required
+          />
+        </label>
+        {error ? <p className="error">{t("login.invalid")}</p> : null}
+        <button type="submit" className="btn btn-primary">
+          {t("login.submit")}
+        </button>
+      </form>
+    </main>
+  );
+}
+
+function Shell() {
+  const { t, lang, setLang } = useI18n();
+  const route = useRoute();
+  const [connected, setConnected] = useState(false);
+  const [recent, setRecent] = useState<Event[]>([]);
+  useEffect(
+    () =>
+      subscribe(
+        (event) => setRecent((list) => [event, ...list].slice(0, 100)),
+        setConnected,
+      ),
+    [],
+  );
+  const live = useMemo(
+    () => ({ connected, lastSeq: recent[0]?.seq ?? 0, recent }),
+    [connected, recent],
+  );
+  const [page = "overview", id] = route;
+  return (
+    <LiveContext.Provider value={live}>
+      <div className="shell">
+        <nav className="sidebar" aria-label="main">
+          <div className="brand">
+            <strong>{t("app.title")}</strong>
+            <span className="muted">{t("app.subtitle")}</span>
+          </div>
+          <ul>
+            {PAGES.map((p) => (
+              <li key={p.path}>
+                <a href={`#/${p.path}`} aria-current={page === p.path ? "page" : undefined}>
+                  {t(p.key)}
+                </a>
+              </li>
+            ))}
+          </ul>
+          <div className="sidebar-foot">
+            <span className={connected ? "dot dot-on" : "dot"} data-testid="live-status">
+              {connected ? t("common.live") : t("common.offline")}
+            </span>
+            <select
+              aria-label={t("settings.language")}
+              value={lang}
+              onChange={(e) => setLang(e.target.value as Lang)}
+            >
+              <option value="en">English</option>
+              <option value="fr">Français</option>
+            </select>
+          </div>
+        </nav>
+        <main className="content">
+          {page === "overview" && <Overview />}
+          {page === "projects" && <Projects />}
+          {page === "missions" && <Missions selected={id} />}
+          {page === "tasks" && id && <TaskPage id={id} />}
+          {page === "runs" && <Runs selected={id} />}
+          {page === "quality" && <Quality />}
+          {page === "security" && <Security />}
+          {page === "costs" && <Costs />}
+          {page === "approvals" && <Approvals />}
+          {page === "providers" && <Providers />}
+          {page === "settings" && <Settings />}
+        </main>
+      </div>
+    </LiveContext.Provider>
+  );
+}

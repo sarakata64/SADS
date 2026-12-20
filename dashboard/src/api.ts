@@ -1,0 +1,338 @@
+// Typed client for the SADS API. The bearer token lives in sessionStorage only: it is
+// gone when the tab closes, and it never appears in a URL.
+
+const PREFIX = "/api/v1";
+const TOKEN_KEY = "sads.token";
+
+export type Json = Record<string, unknown>;
+
+export interface Check {
+  ok: boolean;
+  detail: string;
+}
+export interface Health {
+  status: string;
+  version: string;
+  checks: Record<string, Check>;
+}
+export interface Project {
+  id: string;
+  name: string;
+  repo_path: string;
+  default_branch: string;
+  protected_branches: string[];
+  classification: string;
+  status: string;
+  config: Json;
+  created_at: string;
+}
+export interface Mission {
+  id: string;
+  project_id: string;
+  goal: string;
+  status: string;
+  plan: Json | null;
+  integration_branch: string | null;
+  delivered_commit: string | null;
+  created_at: string;
+  updated_at: string;
+}
+export interface Task {
+  id: string;
+  project_id: string;
+  mission_id: string | null;
+  plan_key: string | null;
+  role: string;
+  title: string;
+  spec: string;
+  kind: string;
+  priority: number;
+  state: string;
+  attempt: number;
+  max_attempts: number;
+  required_gates: string[];
+  branch: string | null;
+  head_commit: string | null;
+  last_error: string;
+  handoff: string;
+  updated_at: string;
+  depends_on?: string[];
+}
+export interface MissionDetail extends Mission {
+  tasks: Task[];
+}
+export interface Run {
+  id: string;
+  task_id: string | null;
+  mission_id: string | null;
+  purpose: string;
+  role: string;
+  provider_id: string;
+  model: string;
+  runtime: string;
+  outcome: string;
+  summary: string;
+  error: string;
+  denials: string[];
+  tokens_in: number;
+  tokens_out: number;
+  cost_estimate: number;
+  cost_is_estimate: boolean;
+  started_at: string;
+  ended_at: string | null;
+}
+export interface Transcript {
+  run_id: string;
+  truncated: boolean;
+  entries: Json[];
+}
+export interface GateResult {
+  id: string;
+  task_id: string | null;
+  mission_id: string | null;
+  gate: string;
+  command: string;
+  status: string;
+  exit_code: number | null;
+  duration_s: number;
+  log_sha256: string | null;
+  commit_sha: string;
+  created_at: string;
+}
+export interface AuditEvent {
+  seq: number;
+  ts: string;
+  actor: string;
+  action: string;
+  target: string;
+  decision: string;
+  reason: string;
+}
+export interface AuditReport {
+  ok: boolean;
+  checked: number;
+  first_broken_seq: number | null;
+  detail: string;
+}
+export interface CostRow {
+  day: string;
+  provider_id: string;
+  model: string;
+  runs: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost_usd: number;
+  estimated: boolean;
+}
+export interface Costs {
+  since: string;
+  total_usd: number;
+  rows: CostRow[];
+}
+export interface Approval {
+  id: string;
+  project_id: string;
+  task_id: string | null;
+  mission_id: string | null;
+  kind: string;
+  payload: Json;
+  requested_by: string;
+  status: string;
+  decided_by: string | null;
+  reason: string;
+  created_at: string;
+}
+export interface Preview {
+  approval_id: string;
+  kind: string;
+  payload: Json;
+  command: string | null;
+  stat: string;
+  diff: string;
+  diff_truncated: boolean;
+}
+export interface ProviderModel {
+  name: string;
+  runtime: string;
+  capabilities: string[];
+  rank: number;
+  verification: string;
+}
+export interface Provider {
+  id: string;
+  type: string;
+  enabled: boolean;
+  data_location: string;
+  description: string;
+  has_api_key: boolean;
+  daily_budget_usd: number | null;
+  models: ProviderModel[];
+}
+export interface Event {
+  seq: number;
+  ts: string;
+  topic: string;
+  project_id: string | null;
+  payload: Json;
+}
+export interface Verification {
+  mission_id: string;
+  commit: string;
+  passed: boolean;
+  results: Record<string, string>;
+  report: string;
+}
+export interface Delivery {
+  delivered: boolean;
+  commit: string;
+  approval: Approval;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export function getToken(): string | null {
+  return sessionStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string | null): void {
+  if (token) sessionStorage.setItem(TOKEN_KEY, token);
+  else sessionStorage.removeItem(TOKEN_KEY);
+  window.dispatchEvent(new Event("sads-auth"));
+}
+
+function detailOf(body: unknown, fallback: string): string {
+  if (body && typeof body === "object" && "detail" in body) {
+    const detail = (body as { detail: unknown }).detail;
+    return typeof detail === "string" ? detail : JSON.stringify(detail);
+  }
+  return fallback;
+}
+
+/** True when the API accepts ``token``. Nothing is stored. */
+export async function checkToken(token: string): Promise<boolean> {
+  const response = await fetch(`${PREFIX}/projects`, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+  });
+  return response.ok;
+}
+
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(PREFIX + path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  const data: unknown = text ? JSON.parse(text) : null;
+  if (response.status === 401) setToken(null);
+  if (!response.ok) throw new ApiError(response.status, detailOf(data, response.statusText));
+  return data as T;
+}
+
+const q = (params: Record<string, string | number | undefined>): string => {
+  const entries = Object.entries(params).filter(([, v]) => v !== undefined && v !== "");
+  return entries.length ? `?${new URLSearchParams(entries.map(([k, v]) => [k, String(v)]))}` : "";
+};
+
+export const api = {
+  health: () => request<Health>("GET", "/health"),
+  projects: () => request<Project[]>("GET", "/projects"),
+  addProject: (path: string) => request<Project>("POST", "/projects", { path }),
+  missions: (projectId?: string) =>
+    request<Mission[]>("GET", `/missions${q({ project_id: projectId })}`),
+  mission: (id: string) => request<MissionDetail>("GET", `/missions/${id}`),
+  createMission: (project: string, goal: string) =>
+    request<Mission>("POST", `/projects/${encodeURIComponent(project)}/missions`, { goal }),
+  planAuto: (id: string) => request<Json>("POST", `/missions/${id}/plan-auto`),
+  approvePlan: (id: string, reason: string) =>
+    request<Mission>("POST", `/missions/${id}/approve`, { reason }),
+  cancelMission: (id: string, reason: string) =>
+    request<Mission>("POST", `/missions/${id}/cancel`, { reason }),
+  verifyMission: (id: string) => request<Verification>("POST", `/missions/${id}/verify`),
+  deliverMission: (id: string) => request<Delivery>("POST", `/missions/${id}/deliver`),
+  tasks: (params: { state?: string; mission_id?: string } = {}) =>
+    request<Task[]>("GET", `/tasks${q(params)}`),
+  task: (id: string) => request<Task>("GET", `/tasks/${id}`),
+  cancelTask: (id: string, reason: string) =>
+    request<Task>("POST", `/tasks/${id}/cancel`, { reason }),
+  requeueTask: (id: string, reason: string) =>
+    request<Task>("POST", `/tasks/${id}/requeue`, { reason }),
+  runs: (params: { task_id?: string; limit?: number } = {}) =>
+    request<Run[]>("GET", `/runs${q(params)}`),
+  run: (id: string) => request<Run>("GET", `/runs/${id}`),
+  transcript: (id: string) => request<Transcript>("GET", `/runs/${id}/transcript`),
+  gates: (params: { task_id?: string; mission_id?: string } = {}) =>
+    request<GateResult[]>("GET", `/gates${q(params)}`),
+  gateLog: (id: string) => request<Transcript>("GET", `/gates/${id}/log`),
+  audit: (params: { decision?: string; before?: number } = {}) =>
+    request<AuditEvent[]>("GET", `/audit${q(params)}`),
+  verifyAudit: () => request<AuditReport>("GET", "/audit/verify"),
+  costs: (days = 30) => request<Costs>("GET", `/costs${q({ days })}`),
+  approvals: (status?: string) => request<Approval[]>("GET", `/approvals${q({ status })}`),
+  preview: (id: string) => request<Preview>("GET", `/approvals/${id}/preview`),
+  decide: (id: string, approve: boolean, reason: string) =>
+    request<Approval>("POST", `/approvals/${id}/${approve ? "approve" : "reject"}`, { reason }),
+  providers: () => request<Provider[]>("GET", "/providers"),
+  testModel: (provider: string, model: string) =>
+    request<{ ok: boolean; checks: Json; duration_s: number }>(
+      "POST",
+      `/providers/${encodeURIComponent(provider)}/models/${encodeURIComponent(model)}/test`,
+    ),
+  events: (after = 0, limit = 50) => request<Event[]>("GET", `/events${q({ after, limit })}`),
+};
+
+/** Live events over the WebSocket. Authenticates with the first message and resumes
+ * from the last sequence number after a reconnect. Returns a function that closes it. */
+export function subscribe(
+  onEvent: (event: Event) => void,
+  onStatus: (connected: boolean) => void,
+): () => void {
+  let socket: WebSocket | null = null;
+  let last: number | undefined;
+  let stopped = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+
+  const connect = () => {
+    const token = getToken();
+    if (!token || stopped) return;
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    socket = new WebSocket(`${scheme}://${location.host}${PREFIX}/ws`);
+    socket.onopen = () => socket?.send(JSON.stringify({ token, after: last }));
+    socket.onmessage = (message) => {
+      const data = JSON.parse(String(message.data)) as Json;
+      if (data.type === "ready") {
+        last = Number(data.after);
+        onStatus(true);
+      } else if (data.type === "event") {
+        const event = data as unknown as Event;
+        last = event.seq;
+        onEvent(event);
+      }
+    };
+    socket.onclose = (closed) => {
+      onStatus(false);
+      if (closed.code === 4401) {
+        setToken(null);
+        return;
+      }
+      if (!stopped) retry = setTimeout(connect, 2000);
+    };
+  };
+  connect();
+  return () => {
+    stopped = true;
+    if (retry) clearTimeout(retry);
+    socket?.close();
+  };
+}

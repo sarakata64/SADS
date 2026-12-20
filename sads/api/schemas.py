@@ -185,3 +185,92 @@ class AuditVerifyOut(BaseModel):
     checked: int
     first_broken_seq: int | None = None
     detail: str = ""
+
+
+class RunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    task_id: str | None
+    mission_id: str | None
+    project_id: str | None
+    purpose: str
+    role: str
+    provider_id: str
+    model: str
+    runtime: str
+    outcome: str
+    summary: str
+    error: str
+    denials: list[str]
+    tokens_in: int
+    tokens_out: int
+    cost_estimate: float
+    cost_is_estimate: bool
+    exit_code: int | None
+    started_at: datetime
+    ended_at: datetime | None
+
+
+class TranscriptOut(BaseModel):
+    run_id: str
+    truncated: bool
+    entries: list[dict[str, Any]]
+
+
+class GateResultOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    task_id: str | None
+    mission_id: str | None
+    gate: str
+    command: str
+    status: str
+    exit_code: int | None
+    duration_s: float
+    log_sha256: str | None
+    commit_sha: str
+    created_at: datetime
+
+
+class AuditEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    seq: int
+    ts: datetime
+    project_id: str | None
+    run_id: str | None
+    actor: str
+    action: str
+    target: str
+    decision: str
+    reason: str
+    hash: str
+
+
+class CostRowOut(BaseModel):
+    day: str
+    provider_id: str
+    model: str
+    runs: int
+    tokens_in: int
+    tokens_out: int
+    cost_usd: float
+    estimated: bool
+
+
+class CostsOut(BaseModel):
+    since: str
+    total_usd: float
+    rows: list[CostRowOut]
+
+
+class ApprovalPreviewOut(BaseModel):
+    approval_id: str
+    kind: str
+    payload: dict[str, Any]
+    command: str | None = None
+    stat: str = ""
+    diff: str = ""
+    diff_truncated: bool = False

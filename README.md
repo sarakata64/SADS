@@ -23,6 +23,16 @@ uv run ruff check .
 uv run mypy
 ```
 
+Dashboard (React + TypeScript, served by `sads serve` once built):
+
+```bash
+cd dashboard
+npm ci
+npm run build          # type check + production build into dashboard/dist
+npx playwright install chromium
+npm run test:e2e       # end-to-end tests against a real, throwaway SADS backend
+```
+
 ## Documentation
 
 - [Architecture](docs/architecture/ARCHITECTURE.md)

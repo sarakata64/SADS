@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     # Single-user installation: the API token holder acts as this human.
     owner_name: str = Field(default="owner", pattern=r"^[A-Za-z0-9._-]{1,64}$")
     min_free_disk_bytes: int = 1_000_000_000
+    # Built dashboard (``dashboard/dist``). Default: the one next to the SADS sources.
+    dashboard_dir: Path | None = None
 
     @field_validator("home")
     @classmethod
@@ -53,6 +55,10 @@ class Settings(BaseSettings):
     def protected_roots(self) -> list[Path]:
         """Locations a project may never overlap: SADS data and SADS's own code."""
         return [self.home, Path(__file__).resolve().parents[2]]
+
+    @property
+    def effective_dashboard_dir(self) -> Path:
+        return self.dashboard_dir or Path(__file__).resolve().parents[2] / "dashboard" / "dist"
 
     # --- derived paths -------------------------------------------------------------
     @property
