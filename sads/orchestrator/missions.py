@@ -164,6 +164,67 @@ def attach_plan(
     return [by_key[key] for key in order]
 
 
+def replace_plan(
+    session: Session, mission: Mission, plan: TaskPlan, config: ProjectConfig, *, actor: str
+) -> list[Task]:
+    """A human edits a proposed plan before approving it: the plan's tasks are replaced.
+
+    Allowed only while the plan waits for approval, so no task has started: none has
+    left ``pending``, and no run, gate result or approval refers to one. The new plan
+    goes through the same checks as any plan (``attach_plan``). Raises before changing
+    anything when the plan is invalid."""
+    from sqlalchemy import delete, exists
+
+    from sads.core.enums import AuditDecision
+    from sads.db.models import GateResult, Run
+    from sads.security.audit import append_audit
+
+    if not actor.startswith(HUMAN_ACTOR_PREFIX):
+        raise GuardFailedError("only a human can edit a mission plan")
+    if mission.status is not MissionStatus.AWAITING_PLAN_APPROVAL:
+        raise PlanError(
+            f"mission is {mission.status}; a plan can only be edited while it awaits approval"
+        )
+    old = mission_tasks(session, mission)
+    ids = [t.id for t in old]
+    started = [t.plan_key or t.id for t in old if t.state is not TaskState.PENDING]
+    referenced = ids and any(
+        session.scalar(select(exists().where(model.task_id.in_(ids))))
+        for model in (Run, GateResult, Approval)
+    )
+    if started or referenced:
+        raise PlanError("some tasks of this plan already have activity; cancel the mission instead")
+
+    old_plan = mission.plan
+    session.execute(delete(TaskDependency).where(TaskDependency.task_id.in_(ids)))
+    session.execute(delete(Task).where(Task.id.in_(ids)))
+    session.expire_all()
+    mission.status = MissionStatus.PLANNING
+    session.flush()
+    tasks = attach_plan(session, mission, plan, config)
+    append_audit(
+        session,
+        actor=actor,
+        action="mission:edit_plan",
+        decision=AuditDecision.ALLOW,
+        target=mission.id,
+        reason=f"{len(ids)} planned tasks replaced by {len(tasks)}",
+        project_id=mission.project_id,
+    )
+    record_event(
+        session,
+        "mission.plan_edited",
+        {
+            "mission_id": mission.id,
+            "before": len((old_plan or {}).get("tasks", [])),
+            "after": len(tasks),
+            "actor": actor,
+        },
+        project_id=mission.project_id,
+    )
+    return tasks
+
+
 def approve_plan(session: Session, mission: Mission, *, actor: str, reason: str = "") -> None:
     if not actor.startswith(HUMAN_ACTOR_PREFIX):
         raise GuardFailedError("only a human can approve a mission plan")

@@ -22,9 +22,12 @@ import { Runs } from "./pages/Runs";
 import { Security } from "./pages/Security";
 import { Settings } from "./pages/Settings";
 import { TaskPage } from "./pages/Task";
+import { attentionFor, showNotification } from "./notify";
+import { Start } from "./pages/Start";
 import { LiveContext } from "./ui";
 
 const PAGES: { path: string; key: MessageKey }[] = [
+  { path: "start", key: "nav.start" },
   { path: "overview", key: "nav.overview" },
   { path: "projects", key: "nav.projects" },
   { path: "missions", key: "nav.missions" },
@@ -156,14 +159,32 @@ function Shell() {
   const route = useRoute();
   const [connected, setConnected] = useState(false);
   const [recent, setRecent] = useState<Event[]>([]);
+  const [unseen, setUnseen] = useState(0);
+  const translate_ = useI18n().t;
   useEffect(
     () =>
-      subscribe(
-        (event) => setRecent((list) => [event, ...list].slice(0, 100)),
-        setConnected,
-      ),
-    [],
+      subscribe((event) => {
+        setRecent((list) => [event, ...list].slice(0, 100));
+        // Events replayed after a reconnect are older than "now": only notify fresh ones.
+        if (Date.now() - new Date(event.ts).getTime() > 60_000) return;
+        const note = attentionFor(event, translate_);
+        if (note && document.visibilityState !== "visible") {
+          setUnseen((n) => n + 1);
+          showNotification(note);
+        }
+      }, setConnected),
+    [translate_],
   );
+  useEffect(() => {
+    const seen = () => {
+      if (document.visibilityState === "visible") setUnseen(0);
+    };
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
+  }, []);
+  useEffect(() => {
+    document.title = unseen ? `(${unseen}) SADS` : "SADS";
+  }, [unseen]);
   const live = useMemo(
     () => ({ connected, lastSeq: recent[0]?.seq ?? 0, recent }),
     [connected, recent],
@@ -201,6 +222,7 @@ function Shell() {
           </div>
         </nav>
         <main className="content">
+          {page === "start" && <Start projectId={id} />}
           {page === "overview" && <Overview />}
           {page === "projects" && <Projects />}
           {page === "missions" && <Missions selected={id} />}

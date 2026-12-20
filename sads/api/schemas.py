@@ -29,6 +29,26 @@ class LoginExchangeOut(BaseModel):
     token: str
 
 
+class PreviewLinkOut(BaseModel):
+    url: str  # relative to the API's origin; signed, works without the token until expiry
+    commit: str
+    entry: str  # the page the link opens ("" when no index page was found)
+    expires_at: int  # Unix time
+
+
+class TemplateOut(BaseModel):
+    name: str
+    description: str
+    files: list[str]
+
+
+class ProjectInitIn(BaseModel):
+    path: str = Field(min_length=1)
+    template: str = Field(min_length=1)
+    name: str | None = None
+    description: str = Field(default="", max_length=4000)
+
+
 class HealthOut(BaseModel):
     status: str  # from ``checks`` only: what the API itself needs
     version: str

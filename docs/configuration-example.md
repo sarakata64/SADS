@@ -334,15 +334,15 @@ Later, to open the dashboard again in a new tab, run `sads open`: its sign-in li
 sads token show | Set-Clipboard  # copies the token; paste it into the sign-in field
 ```
 
-The token is kept in the tab's session storage only.
+The token is kept in the tab's session storage only. Choose **Français** or **English** at the bottom left. On the **Overview** page, every line of the Health card must be `ok`.
 
 > **Two terminals instead.** `sads up` runs the same two processes you can start yourself: `sads serve` (API and dashboard) and `sads run --max-concurrency 2` (scheduler).
 >
-> **Start at logon.** `sads service install` starts `sads up` in the background at each logon. `sads down` stops it. Choose **Français** or **English** at the bottom left. On the **Overview** page, every line of the Health card must be `ok`.
+> **Start at logon.** `sads service install` starts `sads up` in the background at each logon. `sads down` stops it.
 
 ## 7. Create a mission and get a plan
 
-A mission is a goal for a project. You state it in plain words.
+A mission is a goal for a project. You state it in plain words. On the dashboard, the **Start** page does this step for you: it checks that a provider and the scheduler are ready, then asks for the project and the goal. From the terminal:
 
 ```powershell
 sads mission create my-site "Build the showcase website: home, services, portfolio, about and contact pages, responsive, with a shared stylesheet"
@@ -406,7 +406,7 @@ sads mission plan <mission-id> plan.yaml
 
 Every plan field is described in the [Configuration reference](configuration.md#4-mission-plan).
 
-A plan cannot be replaced once it has been proposed. To start over, cancel the mission (`sads mission cancel <mission-id>`) and create a new one.
+**Editing the proposed plan.** On the mission page, **Edit the plan before approving it** lets you change a task's title, instructions, role, kind or prerequisites, remove a task or add one. The edited plan is checked like any plan before it replaces the proposed one. Once a task has started, the plan can no longer be edited: cancel the mission (`sads mission cancel <mission-id>`) and create a new one.
 
 ## 8. Approve the plan and follow the work
 
@@ -431,11 +431,11 @@ Follow the work on the dashboard:
 
 | Page | Shows |
 |---|---|
-| Overview | Tasks by state, recent events (live) |
-| Missions & tasks | The plan, each task's state, the dependencies |
+| Overview | Tasks by state, agents working now, recent events (live) |
+| Missions & tasks | Progress bar, the plan as a dependency graph, each task's state. A task page shows its agent at work, live |
 | Runs | Each agent session: model, duration, tokens, transcript |
 | Quality | Gate results and their logs (the evidence of each attempt) |
-| Costs | Spending per provider, model, project and mission |
+| Costs | Today's spending against each daily budget, spending per day, details per model |
 
 Or from the terminal:
 
@@ -463,7 +463,7 @@ Not every setting is read at the same moment:
 | A role (`agents/*.md`) or a skill (`skills/*/SKILL.md`) | Restart both processes: Ctrl+C, then `sads up` |
 | A `SADS_*` environment variable | Restart the process that uses it |
 
-Reloading a project goes through the API:
+To reload a project, click **Reload** on its row of the dashboard's **Projects** page (**Configuration** shows what SADS applies). From a script, use the API:
 
 ```powershell
 $token = sads token show
@@ -489,6 +489,8 @@ sads approval list --pending
 sads approval approve <approval-id> --reason "Site reviewed"
 sads mission deliver <mission-id>    # fast-forwards main to the approved commit
 ```
+
+Before approving, look at the site itself: on the mission page, **Preview the result** gives a link (valid 15 minutes) that opens `site/index.html` from the integration commit, with its stylesheet and images. Scripts do not run in the preview.
 
 Then look at the result and publish it yourself. SADS never pushes.
 

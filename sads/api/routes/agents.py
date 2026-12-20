@@ -121,3 +121,20 @@ async def plan_auto(mission_id: str, ctx: Ctx, session: ReadSession) -> dict[str
     jobs.add(task)
     task.add_done_callback(jobs.discard)
     return {"status": "planning", "mission_id": mission_id}
+
+
+@router.get("/roles", tags=["agents"])
+def list_roles() -> list[dict[str, Any]]:
+    """The roles a plan can use (dispatchable ones), for the plan editor."""
+    from sads.agents.roles import load_roles
+
+    return [
+        {
+            "name": role.name,
+            "title": role.title,
+            "description": role.description,
+            "read_only": "write" not in role.tools,
+        }
+        for role in sorted(load_roles().values(), key=lambda r: r.name)
+        if role.dispatchable
+    ]

@@ -8,6 +8,7 @@
   --ok: #1d7a46;
   --warn: #a35f00;
   --bad: #b42318;
+  --series-1: #257de0;  /* categorical slot 1 of the validated data-viz palette */
   font-family: system-ui, "Segoe UI", Roboto, sans-serif;
   font-size: 14px;
   color: var(--text);
@@ -24,6 +25,7 @@
     --ok: #4cc287;
     --warn: #e0a243;
     --bad: #f07167;
+    --series-1: #338ced;
   }
 }
 * { box-sizing: border-box; }
@@ -62,7 +64,7 @@ h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); }
 .narrow { width: 340px; flex: none; }
 .grow { flex: 1; min-width: 0; }
 .row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
-.inline { display: inline-flex; align-items: center; gap: 4px; }
+.inline { display: inline-flex; flex-direction: row; align-items: center; gap: 4px; }
 
 label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12.5px; }
 input, select, textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
@@ -109,6 +111,52 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .badge-pending, .badge-skipped, .badge-awaiting_approval, .badge-awaiting_plan_approval, .badge-retry_wait,
 .badge-interrupted, .badge-unverified { color: var(--warn); border-color: var(--warn); }
 .badge-running, .badge-gating, .badge-review, .badge-integrating, .badge-ready { color: var(--accent); border-color: var(--accent); }
+
+/* Mission progress and dependency graph */
+.progress { display: flex; align-items: center; gap: 10px; margin: 6px 0 10px; }
+.progress progress { width: 220px; height: 10px; accent-color: var(--ok); }
+.graph-wrap { overflow-x: auto; padding: 4px 0 10px; }
+.graph { display: block; }
+.graph-edge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.graph-arrow { fill: var(--muted); }
+.graph-node rect { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+.graph-node .graph-title { fill: var(--text); font-size: 12.5px; font-weight: 600; }
+.graph-node .graph-state { fill: var(--muted); font-size: 11px; }
+a:hover .graph-node rect, a:focus .graph-node rect { stroke-width: 3; }
+.node-done rect { stroke: var(--ok); }
+.node-running rect, .node-gating rect, .node-review rect, .node-integrating rect, .node-ready rect { stroke: var(--accent); }
+.node-needs_human rect, .node-failed rect, .node-cancelled rect { stroke: var(--bad); }
+.node-retry_wait rect, .node-interrupted rect, .node-awaiting_approval rect { stroke: var(--warn); }
+
+/* Plan editor */
+.plan-task { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex;
+  flex-direction: column; gap: 8px; margin: 0; }
+.plan-task legend { padding: 0 6px; }
+
+/* Charts */
+.chart { position: relative; max-width: 760px; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart-grid { stroke: var(--line); stroke-width: 1; }
+.chart-axis { fill: var(--muted); font-size: 11px; }
+.chart-label { fill: var(--text); font-size: 11px; font-weight: 600; }
+.chart-bar { fill: var(--series-1); }
+.chart-bar-hover { opacity: 0.8; }
+.chart-hit { fill: transparent; cursor: default; outline: none; }
+.chart-hit:focus-visible { stroke: var(--accent); stroke-width: 1; }
+.chart-tip { position: absolute; top: 0; right: 0; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 8px; font-size: 12px; pointer-events: none; }
+.meters { list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: max-content minmax(120px, 320px) max-content; gap: 8px 12px; align-items: center; }
+.meter { display: contents; }
+.meter-bar { width: 100%; height: 12px; display: block; }
+.meter-track { fill: var(--bg); stroke: var(--line); stroke-width: 0.5; }
+.meter-fill { fill: var(--series-1); }
+.meter-figure { font-variant-numeric: tabular-nums; }
+.meter-warn .meter-fill { fill: var(--warn); }
+.meter-reached .meter-fill { fill: var(--bad); }
+.meter-warn .meter-figure strong { color: var(--warn); }
+.meter-reached .meter-figure strong { color: var(--bad); }
+.examples { margin: 0; padding-left: 18px; font-size: 12.5px; }
 
 .login { display: grid; place-items: center; min-height: 100vh; padding: 20px; }
 .login form { width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; }

@@ -19,7 +19,7 @@ from sqlalchemy import Engine
 
 from sads import __version__
 from sads.api.deps import AppContext, require_token
-from sads.api.routes import agents, approvals, auth, knowledge, observe, system, work
+from sads.api.routes import agents, approvals, auth, knowledge, observe, preview, system, work
 from sads.core.errors import (
     ConcurrentModificationError,
     ConfigurationError,
@@ -84,11 +84,13 @@ def create_app(
         approvals.router,
         observe.router,
         knowledge.router,
+        preview.router,
         *extra_routers,
     ):
         app.include_router(router, prefix=API_PREFIX, dependencies=protected)
     app.include_router(observe.ws_router, prefix=API_PREFIX)  # authenticates in-band
     app.include_router(auth.router, prefix=API_PREFIX)  # the one-time code is the credential
+    app.include_router(preview.public_router)  # the signed, expiring link is the credential
 
     for exc_type, code in _STATUS:
         app.add_exception_handler(exc_type, _handler(code))

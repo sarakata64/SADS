@@ -1,10 +1,29 @@
+import { useState } from "react";
 import { api, setToken } from "../api";
 import { type Lang, useI18n } from "../i18n";
+import {
+  disableNotifications,
+  enableNotifications,
+  notificationsOn,
+  notificationsSupported,
+} from "../notify";
 import { Loading, Section, useData } from "../ui";
 
 export function Settings() {
   const { t, lang, setLang } = useI18n();
   const health = useData(() => api.health(), [], false);
+  const [notify, setNotify] = useState(notificationsOn);
+  const [denied, setDenied] = useState(false);
+  const toggle = async () => {
+    if (notify) {
+      disableNotifications();
+      setNotify(false);
+      return;
+    }
+    const on = await enableNotifications();
+    setNotify(on);
+    setDenied(!on);
+  };
   return (
     <Section title={t("nav.settings")}>
       <dl className="facts">
@@ -14,6 +33,20 @@ export function Settings() {
             <option value="en">English</option>
             <option value="fr">Français</option>
           </select>
+        </dd>
+        <dt>{t("settings.notifications")}</dt>
+        <dd>
+          {notificationsSupported() ? (
+            <>
+              <label className="inline">
+                <input type="checkbox" checked={notify} onChange={toggle} />
+                {t("settings.notificationsHelp")}
+              </label>
+              {denied ? <p className="error">{t("settings.notificationsDenied")}</p> : null}
+            </>
+          ) : (
+            <span className="muted">{t("settings.notificationsUnsupported")}</span>
+          )}
         </dd>
         <dt>{t("settings.version")}</dt>
         <dd>

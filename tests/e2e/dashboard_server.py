@@ -72,6 +72,17 @@ def seed(home: Path) -> None:
     branch = "sads/integration/e2e"
     git(repo, "switch", "-q", "-c", branch)
     (repo / "app.py").write_text("PRICE = 12\n", encoding="utf-8")
+    (repo / "site" / "css").mkdir(parents=True)
+    (repo / "site" / "index.html").write_text(
+        '<!doctype html><html lang="en"><head><title>Shop</title>'
+        '<link rel="stylesheet" href="css/style.css"></head>'
+        "<body><h1>New prices</h1><script>document.title = 'script ran'</script></body></html>",
+        encoding="utf-8",
+    )
+    (repo / "site" / "css" / "style.css").write_text(
+        "h1 { color: rgb(200, 30, 30); }\n", encoding="utf-8"
+    )
+    git(repo, "add", "-A")
     git(repo, "commit", "-qam", "raise the price")
     commit = git(repo, "rev-parse", "HEAD")
     git(repo, "switch", "-q", "main")
@@ -114,6 +125,25 @@ def seed(home: Path) -> None:
         }
         tasks = {t.plan_key: t for t in services.attach_plan(s, mission.id, plan)}
         services.approve_plan(s, settings, mission.id)
+        mission.integration_branch = branch
+        # A second mission whose proposed plan waits for approval (plan editor).
+        proposed = services.create_mission(s, project.id, "Add a FAQ page")
+        services.attach_plan(
+            s,
+            proposed.id,
+            {
+                "summary": "FAQ",
+                "tasks": [
+                    {"key": "faq", "role": "frontend-engineer", "title": "Write the FAQ page"},
+                    {
+                        "key": "links",
+                        "role": "frontend-engineer",
+                        "title": "Link the FAQ from the menu",
+                        "depends_on": ["faq"],
+                    },
+                ],
+            },
+        )
         s.flush()
         api_task, audit_task = tasks["api"], tasks["audit"]
         for state in (TaskState.READY, TaskState.RUNNING, TaskState.FAILED, TaskState.NEEDS_HUMAN):
@@ -154,6 +184,19 @@ def seed(home: Path) -> None:
             transcript_path=str(transcript),
         )
         s.add(run)
+        s.add(  # an agent at work right now, on the running task
+            Run(
+                task_id=audit_task.id,
+                mission_id=mission.id,
+                project_id=project.id,
+                role="security-auditor",
+                provider_id="local-llm",
+                model="coder",
+                runtime="sads_agent",
+                outcome=RunOutcome.RUNNING,
+                transcript_path=str(transcript),
+            )
+        )
         log = settings.logs_dir / "gates" / api_task.id / "unit.log"
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_text("$ pytest\nFAILED test_price.py::test_vat\n1 failed\n", encoding="utf-8")
@@ -220,6 +263,7 @@ def seed(home: Path) -> None:
                     type="openai_compat",
                     base_url="http://127.0.0.1:9/v1",
                     description="Local model server (E2E fixture)",
+                    daily_budget_usd=0.015,  # the seeded run spent 0.0123 today: over 80 %
                     models={"coder": ModelSpec(capabilities=[Capability.TOOL_USE], rank=5)},
                 )
             }
@@ -231,6 +275,13 @@ def main() -> None:
     port = int(sys.argv[1])
     home = Path(tempfile.mkdtemp(prefix="sads-e2e-")) / "home"
     os.environ["SADS_HOME"] = str(home)
+    # Commits made by 'new project from a template' need an identity: give one to this
+    # throwaway server process only, never through git config.
+    for key in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+        os.environ[key] = "SADS E2E"
+    for key in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+        os.environ[key] = "e2e@example.invalid"
+    os.environ["SADS_E2E_REPOS"] = str(home.parent / "repos")
     seed(home)
 
     import uvicorn

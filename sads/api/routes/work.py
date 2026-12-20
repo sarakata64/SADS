@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Query, status
@@ -17,12 +18,14 @@ from sads.api.schemas import (
     PathIn,
     PlanIn,
     ProjectIn,
+    ProjectInitIn,
     ProjectOut,
     ReasonIn,
     ScanOut,
     StackOut,
     TaskDetailOut,
     TaskOut,
+    TemplateOut,
 )
 from sads.core.enums import MissionStatus, TaskState
 from sads.db.models import Mission, Project
@@ -67,6 +70,35 @@ def scan_project(body: PathIn) -> ScanOut:
 def add_project(body: ProjectIn, session: WriteSession, ctx: Ctx) -> Project:
     project = services.add_project(
         session, ctx.settings, body.path, config=body.config, write_config=body.write_config
+    )
+    session.commit()
+    return project
+
+
+@router.get("/templates", response_model=list[TemplateOut], tags=["projects"])
+def list_project_templates() -> list[TemplateOut]:
+    from sads.projects.templates import list_templates
+
+    return [
+        TemplateOut(name=t.name, description=t.description, files=[f.as_posix() for f in t.files()])
+        for t in list_templates()
+    ]
+
+
+@router.post(
+    "/projects/init",
+    response_model=ProjectOut,
+    status_code=status.HTTP_201_CREATED,
+    tags=["projects"],
+)
+def init_project_from_template(body: ProjectInitIn, session: WriteSession, ctx: Ctx) -> Project:
+    """Create a project from a template (folder, git repository, files, commit), then
+    register it. Never overwrites a file."""
+    from sads.projects.templates import init_project
+
+    init_project(Path(body.path), body.template, name=body.name, description=body.description)
+    project = services.add_project(
+        session, ctx.settings, body.path, config=None, write_config=False
     )
     session.commit()
     return project
@@ -141,6 +173,14 @@ def show_mission(mission_id: str, session: ReadSession) -> MissionDetailOut:
 @router.post("/missions/{mission_id}/plan", response_model=list[TaskOut], tags=["missions"])
 def attach_plan(mission_id: str, body: PlanIn, session: WriteSession) -> list[TaskOut]:
     tasks = services.attach_plan(session, mission_id, body.plan)
+    session.commit()
+    return [TaskOut.model_validate(t) for t in tasks]
+
+
+@router.put("/missions/{mission_id}/plan", response_model=list[TaskOut], tags=["missions"])
+def edit_plan(mission_id: str, body: PlanIn, session: WriteSession, ctx: Ctx) -> list[TaskOut]:
+    """Replace a proposed plan before it is approved (no task has started yet)."""
+    tasks = services.replace_plan(session, ctx.settings, mission_id, body.plan)
     session.commit()
     return [TaskOut.model_validate(t) for t in tasks]
 

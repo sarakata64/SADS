@@ -89,6 +89,20 @@ def attach_plan(session: Session, mission_id: str, plan: dict[str, Any]) -> list
     )
 
 
+def replace_plan(
+    session: Session, settings: Settings, mission_id: str, plan: dict[str, Any]
+) -> list[Task]:
+    mission = get_mission(session, mission_id)
+    project = session.get_one(Project, mission.project_id)
+    return mission_ops.replace_plan(
+        session,
+        mission,
+        mission_ops.TaskPlan.model_validate(plan),
+        project_config(project),
+        actor=settings.human_actor,
+    )
+
+
 def approve_plan(
     session: Session, settings: Settings, mission_id: str, reason: str = ""
 ) -> Mission:

@@ -239,6 +239,42 @@ export interface Delivery {
   approval: Approval;
 }
 
+export interface PreviewLink {
+  url: string;
+  commit: string;
+  entry: string;
+  expires_at: number;
+}
+export interface Template {
+  name: string;
+  description: string;
+  files: string[];
+}
+export interface Role {
+  name: string;
+  title: string;
+  description: string;
+  read_only: boolean;
+}
+export interface PlannedTask {
+  key: string;
+  role: string;
+  title: string;
+  spec?: string;
+  acceptance_criteria?: string[];
+  kind?: string;
+  priority?: number;
+  depends_on?: string[];
+  required_capabilities?: string[];
+  required_gates?: string[] | null;
+  max_attempts?: number;
+  timeout_s?: number;
+}
+export interface Plan {
+  summary?: string;
+  tasks: PlannedTask[];
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -319,6 +355,14 @@ export const api = {
   health: () => request<Health>("GET", "/health"),
   projects: () => request<Project[]>("GET", "/projects"),
   addProject: (path: string) => request<Project>("POST", "/projects", { path }),
+  reloadProject: (ref: string) =>
+    request<Project>("POST", `/projects/${encodeURIComponent(ref)}/reload`),
+  templates: () => request<Template[]>("GET", "/templates"),
+  initProject: (body: { path: string; template: string; name?: string; description?: string }) =>
+    request<Project>("POST", "/projects/init", body),
+  roles: () => request<Role[]>("GET", "/roles"),
+  editPlan: (id: string, plan: Plan) => request<Task[]>("PUT", `/missions/${id}/plan`, { plan }),
+  previewLink: (id: string) => request<PreviewLink>("POST", `/missions/${id}/preview`),
   missions: (projectId?: string) =>
     request<Mission[]>("GET", `/missions${q({ project_id: projectId })}`),
   mission: (id: string) => request<MissionDetail>("GET", `/missions/${id}`),

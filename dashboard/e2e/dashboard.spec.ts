@@ -244,3 +244,145 @@ test("monitoring shows services, queue and statistics", async ({ page }) => {
   await expect(page.getByTestId("gate-stats")).toContainText("unit");
   await expect(page.getByTestId("gate-stats")).toContainText("0%");
 });
+
+test("the start page checks readiness and launches a mission", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Start" }).click();
+  const ready = page.getByTestId("readiness");
+  await expect(ready).toContainText("A model provider is configured");
+  await expect(ready).toContainText("The scheduler is running");
+  await expect(ready).toContainText("start it with 'sads up'"); // no scheduler in this fixture
+  await page.getByLabel("Project").selectOption({ label: "shop" });
+  await page.getByLabel("Goal").fill("Show prices with two decimals everywhere");
+  await page.getByRole("button", { name: "Create the mission and propose a plan" }).click();
+  // Planning runs in the background; the mission page opens at once.
+  await expect(page).toHaveURL(/#\/missions\/[0-9a-f]+$/);
+  await expect(page.getByRole("heading", { name: "Show prices with two decimals everywhere" })).toBeVisible();
+});
+
+test("projects show their configuration, reload, and start from a template", async ({ page }) => {
+  await login(page);
+  const projects = (await api(page, "GET", "/projects")) as { name: string; repo_path: string }[];
+  const shop = projects.find((p) => p.name === "shop");
+  expect(shop).toBeDefined();
+  const parent = (shop?.repo_path ?? "").replace(/[\\/][^\\/]+$/, "");
+
+  await page.getByRole("link", { name: "Projects" }).click();
+  const row = page.getByTestId("project-table").getByRole("row", { name: /shop/ }).first();
+  await row.getByRole("button", { name: "Configuration" }).click();
+  await expect(page.getByLabel("config-shop")).toContainText("unit:");
+  await expect(page.getByLabel("config-shop")).toContainText("command: [pytest]");
+  // This fixture registered 'shop' without committing a project file: reloading says so.
+  await row.getByRole("button", { name: "Reload" }).click();
+  await expect(row.getByRole("alert")).toContainText("has no .sads/project.yaml");
+
+  const form = page.getByTestId("template-form");
+  await form.getByLabel("Template").selectOption("static-web");
+  await form.getByLabel("Folder to create (absolute path)").fill(`${parent}/studio`);
+  await form.getByLabel("Description (agents read it)").fill("Showcase for a photo studio.");
+  await form.getByRole("button", { name: "Create the project" }).click();
+  await expect(page.getByTestId("template-created")).toContainText("Project studio created");
+  await expect(page.getByTestId("project-table")).toContainText("site-check");
+  const studio = page.getByTestId("project-table").getByRole("row", { name: /studio/ }).first();
+  await studio.getByRole("button", { name: "Reload" }).click();
+  await expect(studio.getByText("Configuration reloaded.")).toBeVisible();
+
+  // The same folder again: refused, nothing overwritten.
+  await form.getByLabel("Folder to create (absolute path)").fill(`${parent}/studio`);
+  await form.getByRole("button", { name: "Create the project" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: "studio" })).toContainText("nothing was written");
+});
+
+test("a mission shows its progress, its graph and a sandboxed preview", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Missions & tasks" }).click();
+  await page.getByTestId("mission-list").getByText("Raise prices by 20 percent").click();
+  // Earlier tests requeued one task and cancelled another; cancelled tasks do not count.
+  await expect(page.getByTestId("mission-progress")).toContainText("0 of 2 tasks done");
+  const graph = page.getByTestId("dependency-graph");
+  await expect(graph.locator(".graph-node")).toHaveCount(3);
+  await expect(graph.locator(".graph-edge")).toHaveCount(1);
+  await expect(graph.locator(".node-cancelled")).toContainText("Audit the pricing change");
+  await expect(graph.locator(".node-ready")).toContainText("Update the price API");
+
+  await page.getByRole("button", { name: "Preview the result" }).click();
+  const link = page.getByTestId("preview-link");
+  await expect(link).toContainText("site/index.html");
+  const [preview] = await Promise.all([page.waitForEvent("popup"), link.click()]);
+  await expect(preview.getByRole("heading", { name: "New prices" })).toBeVisible();
+  // The stylesheet loads under the same signed prefix; the page's script does not run.
+  await expect(preview.getByRole("heading", { name: "New prices" })).toHaveCSS(
+    "color",
+    "rgb(200, 30, 30)",
+  );
+  await expect(preview).toHaveTitle("Shop");
+  const opaque = await preview.evaluate(() => {
+    try {
+      return sessionStorage.length < 0;
+    } catch {
+      return true; // a sandboxed page has an opaque origin: no storage
+    }
+  });
+  expect(opaque).toBe(true);
+  await preview.close();
+});
+
+test("a proposed plan can be edited before approval", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Missions & tasks" }).click();
+  await page.getByTestId("mission-list").getByText("Add a FAQ page").click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const editor = page.getByTestId("plan-editor");
+  const task = (key: string) =>
+    editor.locator("fieldset").filter({ has: page.locator("legend", { hasText: new RegExp(`^${key}$`) }) });
+  await task("links").getByRole("button", { name: "Remove" }).click();
+  await editor.getByLabel("New task key").fill("review");
+  await editor.getByRole("button", { name: "Add a task" }).click();
+  const review = task("review");
+  await review.getByLabel("Title").fill("Review the FAQ");
+  await review.getByLabel("Role").selectOption("code-reviewer");
+  await review.getByLabel("Kind").selectOption("analysis");
+  await review.getByRole("checkbox", { name: "faq" }).check();
+  await editor.getByRole("button", { name: "Save the plan" }).click();
+  await expect(page.getByTestId("plan-editor")).toHaveCount(0);
+  const board = page.getByTestId("board");
+  await expect(board).toContainText("Review the FAQ");
+  await expect(board).not.toContainText("Link the FAQ from the menu");
+  await expect(page.getByTestId("dependencies")).toContainText("Review the FAQ ← Write the FAQ page");
+  await expect(page.getByRole("button", { name: "Approve plan" })).toBeVisible();
+});
+
+test("costs show the daily chart and the budget meter", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Costs" }).click();
+  const meters = page.getByTestId("budget-meters");
+  await expect(meters).toContainText("local-llm");
+  await expect(meters).toContainText("over 80 %");
+  const bars = page.getByTestId("daily-bars");
+  await expect(bars.locator(".chart-bar")).toHaveCount(1);
+  await bars.locator(".chart-hit").last().hover();
+  await expect(page.getByTestId("chart-tip")).toContainText("$0.0123");
+  await expect(meters).toContainText("$0.0123 / $0.015");
+});
+
+test("an agent at work can be followed live from its task", async ({ page }) => {
+  await login(page);
+  await expect(page.getByTestId("working-now")).toContainText("task · security-auditor");
+  await page.getByTestId("working-now").getByRole("link").first().click();
+  await expect(page.getByTestId("live-run")).toBeVisible();
+  await expect(page.getByTestId("live-run").getByTestId("transcript")).toContainText(
+    "Raised PRICE to 12.",
+  );
+});
+
+test("notifications can be switched on in the settings", async ({ page, context }) => {
+  await context.grantPermissions(["notifications"]);
+  await login(page);
+  await page.getByRole("link", { name: "Settings" }).click();
+  const box = page.getByRole("checkbox", { name: /Desktop notification/ });
+  await box.check();
+  await expect(box).toBeChecked();
+  expect(await page.evaluate(() => localStorage.getItem("sads.notify"))).toBe("on");
+  await box.uncheck();
+  expect(await page.evaluate(() => localStorage.getItem("sads.notify"))).toBe("off");
+});

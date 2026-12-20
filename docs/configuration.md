@@ -309,6 +309,7 @@ Every command has `--help`.
 | Token | Asked at sign-in, unless you open the dashboard with `sads up` or `sads open` (one-time link). Kept in the browser tab's session storage, and forgotten when the tab closes |
 | Language | EN/FR switch in the header. It is remembered in the browser; the default follows the browser's language |
 | Address | Set by `sads serve` (section 1) |
+| Notifications | Settings page: desktop notifications (plans to review, approvals, blocked tasks, finished missions) while the tab is in the background. Remembered in the browser; the browser asks for permission once |
 
 The dashboard has no other settings: everything it shows comes from the API.
 

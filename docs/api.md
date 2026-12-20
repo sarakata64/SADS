@@ -9,7 +9,7 @@ The committed `openapi.json` is generated from the code (`uv run python -m sads.
 | | |
 |---|---|
 | Base URL | `http://127.0.0.1:8765/api/v1` (`SADS_API_HOST`, `SADS_API_PORT`, or `sads serve --host/--port`) |
-| Authentication | `Authorization: Bearer <token>` on every `/api/v1` endpoint, `/health` included. The token comes from `sads token show` (or `SADS_API_TOKEN`). Missing or wrong token: `401`. Open without the token: `GET /livez` (liveness, no data) and `POST /api/v1/auth/exchange` (a one-time sign-in code is the credential) |
+| Authentication | `Authorization: Bearer <token>` on every `/api/v1` endpoint, `/health` included. The token comes from `sads token show` (or `SADS_API_TOKEN`). Missing or wrong token: `401`. Open without the token: `GET /livez` (liveness, no data), `POST /api/v1/auth/exchange` (a one-time sign-in code is the credential) and `GET /preview/...` (a signed, expiring link is the credential) |
 | Format | JSON in and out. Times are UTC ISO 8601. Ids are 32-character hex strings |
 | Errors | `{"detail": "...", "error": "<kind>"}` with `400` (invalid request or refused operation), `404` (unknown id), `409` (a guard or state transition refused the operation), `422` (validation, with field details) |
 | Actor | Decisions taken through the API (plan approval, approvals) are recorded as the human `user:<SADS_OWNER_NAME>`, default `user:owner` |
@@ -42,6 +42,8 @@ Binding to anything other than a loopback address needs `sads serve --allow-remo
 | GET | `/projects`, `/projects/{name-or-id}` | List, show |
 | POST | `/projects/{ref}/reload` | Re-read `.sads/project.yaml` and re-index knowledge |
 | POST | `/projects/{ref}/archive` | Archive |
+| GET | `/templates` | Project templates: name, description, files |
+| POST | `/projects/init` | `{"path", "template", "name"?, "description"?}`: create the folder and repository from a template, commit, register (`201`). Never overwrites a file |
 
 **Missions**
 
@@ -51,6 +53,8 @@ Binding to anything other than a loopback address needs `sads serve --allow-remo
 | GET | `/missions`, `/missions/{id}` | List; show with tasks |
 | POST | `/missions/{id}/plan-auto` | Start planning by the Project Manager role (`202`; the result arrives as tasks and events) |
 | POST | `/missions/{id}/plan` | `{"plan": {...}}`: attach your own plan |
+| PUT | `/missions/{id}/plan` | `{"plan": {...}}`: replace a proposed plan while it awaits approval and no task has started. Recorded in the audit log |
+| POST | `/missions/{id}/preview` | A signed link to the files of the integration (or delivered) commit, valid 15 minutes: `{"url", "commit", "entry", "expires_at"}`. `GET` on the URL needs no token; pages are served in a CSP sandbox, without scripts |
 | POST | `/missions/{id}/approve` | `{"reason"?}`: approve the plan; tasks start |
 | POST | `/missions/{id}/cancel` | Cancel |
 | POST | `/missions/{id}/verify` | Re-run all gates on the integration commit |
@@ -80,6 +84,7 @@ Binding to anything other than a loopback address needs `sads serve --allow-remo
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/providers` | Declared providers, models, verification status |
+| GET | `/roles` | Roles a plan can use (name, title, description, read-only) |
 | POST | `/providers/{id}/models/{model}/test` | Live check of one model |
 | GET | `/knowledge?project=`, `/knowledge/search?q=&project=`, `/knowledge/{id}` | Read, scoped to global plus that project |
 | PUT | `/knowledge/{id}` | Edit a lesson |

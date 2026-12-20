@@ -4,7 +4,7 @@ SADS turns a goal ("add CSV export to the reports page") into a plan of tasks, h
 
 This guide assumes SADS is installed ([Installation](installation.md)), the API and scheduler are running (`sads serve`, `sads run`), and at least one provider is declared and tested.
 
-Everything below can be done from the dashboard (<http://127.0.0.1:8765>), the CLI, or the [HTTP API](api.md). They act on the same data.
+Everything below can be done from the dashboard (<http://127.0.0.1:8765>), the CLI, or the [HTTP API](api.md). They act on the same data. On the dashboard, the **Start** page guides you through a first mission: it checks that a provider and the scheduler are ready, lets you pick a project, and turns your goal into a proposed plan.
 
 ## Concepts
 
@@ -66,7 +66,7 @@ sads mission plan-auto <mission-id>
 
 `plan-auto` runs the Project Manager role read-only. It proposes tasks, their roles, acceptance criteria and dependencies. You can also write the plan yourself (`sads mission plan <id> plan.yaml`), in the same format as the plan shown by `sads mission show <id>`.
 
-Read the plan, then approve it:
+Read the plan. On the dashboard you can edit it before approving: change a task's title, instructions, role, kind or prerequisites, remove a task or add one. The edited plan is checked like any plan (`PUT /missions/{id}/plan`). Then approve it:
 
 ```sh
 sads mission approve <mission-id>
@@ -88,11 +88,11 @@ For each task whose prerequisites are done, the scheduler takes these steps:
 
 **If the scheduler stops or crashes,** start it again. Interrupted tasks are recovered, and agents resume their session where possible.
 
-Follow progress on the dashboard's Missions, Task and Runs pages, which update live. From the CLI, use `sads mission show <id>`, `sads task list --mission <id>` and `sads task show <id>`.
+Follow progress on the dashboard's Missions, Task and Runs pages, which update live. A mission page shows a progress bar and the plan as a dependency graph (each node is a task, with its state). A task page shows the agent at work live while it runs, and the Overview lists every agent working right now. Turn on desktop notifications in Settings to hear about plans to review, approvals and blocked tasks while the tab is in the background. From the CLI, use `sads mission show <id>`, `sads task list --mission <id>` and `sads task show <id>`.
 
 ## 4. Verify and deliver
 
-When every task is done, the mission is `completed`. Your main branch has not changed yet.
+When every task is done, the mission is `completed`. Your main branch has not changed yet. On the mission page, **Preview the result** opens the files of the integration commit in a new tab (a signed link, valid 15 minutes; pages are shown without running their scripts), so you can look at a website before delivering it.
 
 ```sh
 sads mission verify <mission-id>     # runs every gate again on the integration commit

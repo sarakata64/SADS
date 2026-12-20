@@ -7,6 +7,8 @@ export function Overview() {
   const health = useData(() => api.health(), []);
   const tasks = useData(() => api.tasks(), []);
   const pending = useData(() => api.approvals("pending"), []);
+  const runs = useData(() => api.runs({ limit: 50 }), []);
+  const working = (runs.data ?? []).filter((r) => r.outcome === "running");
   const { recent } = useLive();
   const counts = new Map<string, number>();
   for (const task of tasks.data ?? []) counts.set(task.state, (counts.get(task.state) ?? 0) + 1);
@@ -52,6 +54,24 @@ export function Overview() {
             </p>
           )}
         </Loading>
+      </Section>
+      <Section title={t("overview.working")}>
+        {working.length === 0 ? (
+          <p className="muted">{t("overview.nobodyWorking")}</p>
+        ) : (
+          <ul className="plain" data-testid="working-now">
+            {working.map((r) => (
+              <li key={r.id}>
+                <a href={r.task_id ? `#/tasks/${r.task_id}` : `#/runs/${r.id}`}>
+                  <Badge value="running" /> {r.purpose} · {r.role}
+                </a>{" "}
+                <span className="muted">
+                  {r.provider_id}/{r.model} · {when(r.started_at)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </Section>
       <Section title={t("overview.events")}>
         {recent.length === 0 ? (

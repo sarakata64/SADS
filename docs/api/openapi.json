@@ -1100,6 +1100,34 @@
         "title": "PlanIn",
         "type": "object"
       },
+      "PreviewLinkOut": {
+        "properties": {
+          "commit": {
+            "title": "Commit",
+            "type": "string"
+          },
+          "entry": {
+            "title": "Entry",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "commit",
+          "entry",
+          "expires_at"
+        ],
+        "title": "PreviewLinkOut",
+        "type": "object"
+      },
       "ProjectIn": {
         "properties": {
           "config": {
@@ -1129,6 +1157,43 @@
           "path"
         ],
         "title": "ProjectIn",
+        "type": "object"
+      },
+      "ProjectInitIn": {
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 4000,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "path": {
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "template": {
+            "minLength": 1,
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "template"
+        ],
+        "title": "ProjectInitIn",
         "type": "object"
       },
       "ProjectOut": {
@@ -1961,6 +2026,32 @@
         ],
         "title": "TaskState",
         "type": "string"
+      },
+      "TemplateOut": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "files"
+        ],
+        "title": "TemplateOut",
+        "type": "object"
       },
       "TranscriptOut": {
         "properties": {
@@ -3524,6 +3615,66 @@
         "tags": [
           "missions"
         ]
+      },
+      "put": {
+        "description": "Replace a proposed plan before it is approved (no task has started yet).",
+        "operationId": "edit_plan_api_v1_missions__mission_id__plan_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mission_id",
+            "required": true,
+            "schema": {
+              "title": "Mission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TaskOut"
+                  },
+                  "title": "Response Edit Plan Api V1 Missions  Mission Id  Plan Put",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Edit Plan",
+        "tags": [
+          "missions"
+        ]
       }
     },
     "/api/v1/missions/{mission_id}/plan-auto": {
@@ -3572,6 +3723,53 @@
           }
         ],
         "summary": "Plan Auto",
+        "tags": [
+          "missions"
+        ]
+      }
+    },
+    "/api/v1/missions/{mission_id}/preview": {
+      "post": {
+        "operationId": "preview_link_api_v1_missions__mission_id__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mission_id",
+            "required": true,
+            "schema": {
+              "title": "Mission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Preview Link",
         "tags": [
           "missions"
         ]
@@ -3694,6 +3892,53 @@
           }
         ],
         "summary": "Add Project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/init": {
+      "post": {
+        "description": "Create a project from a template (folder, git repository, files, commit), then\nregister it. Never overwrites a file.",
+        "operationId": "init_project_from_template_api_v1_projects_init_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectInitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Init Project From Template",
         "tags": [
           "projects"
         ]
@@ -4029,6 +4274,38 @@
         "summary": "Test Provider",
         "tags": [
           "providers"
+        ]
+      }
+    },
+    "/api/v1/roles": {
+      "get": {
+        "description": "The roles a plan can use (dispatchable ones), for the plan editor.",
+        "operationId": "list_roles_api_v1_roles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Roles Api V1 Roles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Roles",
+        "tags": [
+          "agents"
         ]
       }
     },
@@ -4500,6 +4777,36 @@
         "summary": "Requeue Task",
         "tags": [
           "tasks"
+        ]
+      }
+    },
+    "/api/v1/templates": {
+      "get": {
+        "operationId": "list_project_templates_api_v1_templates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateOut"
+                  },
+                  "title": "Response List Project Templates Api V1 Templates Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Project Templates",
+        "tags": [
+          "projects"
         ]
       }
     }

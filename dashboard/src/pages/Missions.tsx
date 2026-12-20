@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { type Delivery, type MissionDetail, type Verification, api } from "../api";
 import { useI18n } from "../i18n";
 import { Action, Badge, ErrorBox, Loading, Pre, Section, short, useData } from "../ui";
+import { DependencyGraph, PlanEditor, PreviewButton, Progress } from "./MissionTools";
 
 // Board columns, in pipeline order. Every task state appears in exactly one column.
 const COLUMNS: string[][] = [
@@ -92,6 +93,7 @@ function MissionView({ id }: { id: string }) {
   const mission = useData(() => api.mission(id), [id]);
   const [verification, setVerification] = useState<Verification>();
   const [delivery, setDelivery] = useState<Delivery>();
+  const [editing, setEditing] = useState(false);
 
   return (
     <Loading data={mission.data} error={mission.error}>
@@ -119,6 +121,7 @@ function MissionView({ id }: { id: string }) {
                 </>
               ) : null}
             </dl>
+            <Progress tasks={m.tasks} />
             {verification ? (
               <div data-testid="verification">
                 <h3>{t("missions.verified")} {short(verification.commit)}</h3>
@@ -138,6 +141,29 @@ function MissionView({ id }: { id: string }) {
               </p>
             ) : null}
           </Section>
+          {m.status === "awaiting_plan_approval" ? (
+            <Section
+              title={t("plan.edit")}
+              actions={
+                <button type="button" className="btn" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+                  {editing ? t("plan.close") : t("plan.open")}
+                </button>
+              }
+            >
+              {editing ? (
+                <PlanEditor
+                  key={JSON.stringify(m.plan)}
+                  m={m}
+                  onSaved={() => {
+                    setEditing(false);
+                    mission.reload();
+                  }}
+                />
+              ) : (
+                <p className="muted">{t("plan.why")}</p>
+              )}
+            </Section>
+          ) : null}
           <Section title={t("missions.board")}>
             <div className="board" data-testid="board">
               {COLUMNS.map((states) => (
@@ -159,6 +185,7 @@ function MissionView({ id }: { id: string }) {
             </div>
           </Section>
           <Section title={t("missions.dependencies")}>
+            <DependencyGraph m={m} />
             <Dependencies m={m} />
           </Section>
         </>
@@ -177,6 +204,7 @@ function MissionActions({ m, onVerified, onDelivery, reload }: {
   const terminal = ["completed", "failed", "cancelled"].includes(m.status);
   return (
     <>
+      <PreviewButton m={m} />
       {m.status === "draft" ? (
         <Action label={t("missions.planAuto")} run={() => api.planAuto(m.id)} onDone={reload} />
       ) : null}

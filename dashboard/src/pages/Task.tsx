@@ -2,6 +2,7 @@ import { api } from "../api";
 import { useI18n } from "../i18n";
 import { Action, Badge, Loading, Pre, Section, short, useData, when } from "../ui";
 import { GateTable } from "./Quality";
+import { RunView } from "./Runs";
 
 export function TaskPage({ id }: { id: string }) {
   const { t } = useI18n();
@@ -74,6 +75,14 @@ export function TaskPage({ id }: { id: string }) {
           </Section>
         )}
       </Loading>
+      {runs.data?.find((r) => r.outcome === "running") ? (
+        <Section title={t("tasks.live")}>
+          <p className="muted">{t("tasks.liveHelp")}</p>
+          <div data-testid="live-run">
+            <RunView id={runs.data.find((r) => r.outcome === "running")?.id ?? ""} />
+          </div>
+        </Section>
+      ) : null}
       <Section title={t("tasks.runs")}>
         <Loading data={runs.data} error={runs.error}>
           {(rows) => (

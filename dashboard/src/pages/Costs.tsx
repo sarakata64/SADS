@@ -1,13 +1,49 @@
 import { useState } from "react";
 import { api } from "../api";
+import { DailyBars, MeterList, fillDays } from "../charts";
 import { useI18n } from "../i18n";
 import { Loading, Section, useData } from "../ui";
+
+// Three significant digits below $1 (small runs cost fractions of a cent), cents above.
+const usd = (v: number) => (v === 0 ? "$0" : `$${v < 1 ? Number(v.toPrecision(3)) : v.toFixed(2)}`);
 
 export function Costs() {
   const { t } = useI18n();
   const [days, setDays] = useState(30);
   const costs = useData(() => api.costs(days), [days]);
+  const providers = useData(() => api.providers(), [], false);
+  const today = new Date().toISOString().slice(0, 10);
+  const budgets = (providers.data ?? [])
+    .filter((p) => p.daily_budget_usd !== null)
+    .map((p) => ({
+      name: p.id,
+      limit: p.daily_budget_usd ?? 0,
+      value: (costs.data?.rows ?? [])
+        .filter((r) => r.provider_id === p.id && r.day === today)
+        .reduce((sum, r) => sum + r.cost_usd, 0),
+    }));
   return (
+    <div className="stack">
+      {budgets.length ? (
+        <Section title={t("costs.budgets")}>
+          <p className="muted">{t("costs.budgetsHelp")}</p>
+          <MeterList meters={budgets} format={usd} warn={t("costs.budgetWarn")} reached={t("costs.budgetReached")} />
+        </Section>
+      ) : null}
+      <Section title={t("costs.perDay")}>
+        <Loading data={costs.data} error={costs.error}>
+          {(c) => (
+            <DailyBars
+              points={fillDays(
+                c.rows.map((r) => ({ day: r.day, value: r.cost_usd })),
+                days,
+              )}
+              format={usd}
+              label={t("costs.perDay")}
+            />
+          )}
+        </Loading>
+      </Section>
     <Section
       title={t("nav.costs")}
       actions={
@@ -66,5 +102,6 @@ export function Costs() {
         )}
       </Loading>
     </Section>
+    </div>
   );
 }

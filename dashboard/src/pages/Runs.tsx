@@ -32,7 +32,7 @@ export function Runs({ selected }: { selected?: string }) {
   );
 }
 
-function RunView({ id }: { id: string }) {
+export function RunView({ id }: { id: string }) {
   const { t } = useI18n();
   const run = useData(() => api.run(id), [id]);
   const transcript = useData(() => api.transcript(id), [id]);
