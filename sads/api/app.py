@@ -17,7 +17,7 @@ from sqlalchemy import Engine
 
 from sads import __version__
 from sads.api.deps import AppContext, require_token
-from sads.api.routes import agents, system, work
+from sads.api.routes import agents, approvals, system, work
 from sads.core.errors import (
     ConcurrentModificationError,
     ConfigurationError,
@@ -75,7 +75,13 @@ def create_app(
         return {"status": "ok"}
 
     protected = [Depends(require_token)]
-    for router in (system.router, work.router, agents.router, *extra_routers):
+    for router in (
+        system.router,
+        work.router,
+        agents.router,
+        approvals.router,
+        *extra_routers,
+    ):
         app.include_router(router, prefix=API_PREFIX, dependencies=protected)
 
     for exc_type, code in _STATUS:

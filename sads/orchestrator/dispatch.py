@@ -26,7 +26,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from sads.agents.roles import Role, get_role, load_skills
-from sads.core.enums import RunOutcome, TaskState
+from sads.core.enums import RunOutcome, TaskKind, TaskState
 from sads.core.errors import NotFoundError
 from sads.core.settings import Settings
 from sads.db.models import Mission, Project, ProviderVerification, Run, Task, TaskDependency
@@ -42,9 +42,16 @@ from sads.providers.runtimes.base import AgentRunRequest, AgentRunResult, AgentR
 from sads.providers.types import Capability
 from sads.security.audit import ingest_hook_log
 from sads.security.policy import PolicyEngine, RunPolicy
+from sads.vcs.git import run_git
+from sads.vcs.integration import (
+    IntegrationManager,
+    files_with_conflict_markers,
+    integration_branch_name,
+)
 from sads.vcs.worktree import Worktree, WorktreeManager
 
 PAUSE_ON_TRANSIENT_S = 300.0
+RESUMABLE_RUNTIMES = ("claude_code", "sads_agent")
 
 
 class CircuitBreaker:
@@ -76,6 +83,10 @@ class AgentServices:
     worktrees: WorktreeManager
     breaker: CircuitBreaker = field(default_factory=CircuitBreaker)
     bus: EventBus | None = None
+    integration: IntegrationManager = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.integration = IntegrationManager(self.worktrees, self.settings.home / "locks")
 
     def router(self) -> Router:
         return Router(
@@ -154,7 +165,9 @@ def build_system_prompt(role: Role, config: ProjectConfig) -> str:
     return "\n\n".join(parts)
 
 
-def build_task_prompt(task: Task, handoffs: list[tuple[str, str]]) -> str:
+def build_task_prompt(
+    task: Task, handoffs: list[tuple[str, str]], conflicts: list[str] | None = None
+) -> str:
     lines = [f"# Task: {task.title}", "", task.spec.strip() or "(no further specification)"]
     if task.acceptance_criteria:
         lines += ["", "## Acceptance criteria", *[f"- {c}" for c in task.acceptance_criteria]]
@@ -164,6 +177,15 @@ def build_task_prompt(task: Task, handoffs: list[tuple[str, str]]) -> str:
             "## Previous attempt failed",
             task.last_error[:4000],
             "Fix the cause before anything else.",
+        ]
+    if conflicts:
+        lines += [
+            "",
+            "## Merge conflicts to resolve first",
+            "SADS merged the latest integrated work into your branch. These files contain "
+            "conflict markers. Resolve each one by keeping both sides' intent, remove every "
+            "marker, and make sure the result builds and passes its tests:",
+            *[f"- {path}" for path in conflicts],
         ]
     for title, summary in handoffs:
         if summary.strip():
@@ -184,8 +206,9 @@ class PreparedRun:
     role: Role
     candidate: Candidate
     worktree: Worktree
-    base_commit: str
+    base_ref: str
     start_head: str
+    kind: TaskKind
     policy: RunPolicy
     request: AgentRunRequest
     runtime: AgentRuntime
@@ -229,8 +252,14 @@ class AgentStage:
     # --- before the run --------------------------------------------------------------
 
     def _prepare(self, lease: Lease) -> PreparedRun | StageOutcome:
+        """Route, then prepare the worktree, then record the run.
+
+        Git work happens outside any database transaction: holding SQLite's write lock
+        during a checkout would serialise every dispatch and stall other workers'
+        heartbeats.
+        """
         services = self.services
-        with write_session(services.session_factory) as s:
+        with services.session_factory() as s:
             task = s.get_one(Task, lease.task_id)
             project = s.get_one(Project, task.project_id)
             mission = s.get(Mission, task.mission_id) if task.mission_id else None
@@ -265,17 +294,48 @@ class AgentStage:
                     return StageOutcome.transient(str(exc), wait)
                 return StageOutcome.fail(str(exc))
             candidate = decision.best
-            runtime = services.registry.runtime(candidate.provider_id, candidate.model)
+            resume_from = _resumable_run(s, task.id, decision.candidates)
+            if resume_from is not None:
+                candidate = next(
+                    c
+                    for c in decision.candidates
+                    if c.ref == f"{resume_from.provider_id}/{resume_from.model}"
+                )
+            handoffs = [
+                (t.title, t.handoff)
+                for t in s.scalars(
+                    select(Task)
+                    .join(TaskDependency, TaskDependency.depends_on_id == Task.id)
+                    .where(TaskDependency.task_id == task.id)
+                )
+            ]
+            repo = Path(project.repo_path)
+            integration_branch = None
+            if mission is not None:
+                integration_branch = mission.integration_branch or integration_branch_name(
+                    mission.id, mission.goal
+                )
+        runtime = services.registry.runtime(candidate.provider_id, candidate.model)
 
-            base_ref = (mission.integration_branch if mission else None) or project.default_branch
-            worktree = services.worktrees.ensure(
-                Path(project.repo_path), project.name, task.id, task.title, base_ref
-            )
-            task.branch = worktree.branch
-            task.worktree_path = str(worktree.path)
-            if worktree.created or not task.base_commit:
-                task.base_commit = worktree.base_commit
+        # --- git, outside any transaction ---
+        base_ref = project.default_branch
+        if integration_branch is not None:
+            services.integration.ensure_branch(repo, integration_branch, project.default_branch)
+            base_ref = integration_branch
+        worktree = services.worktrees.ensure(repo, project.name, task.id, task.title, base_ref)
+        start_head = services.worktrees.head(worktree.path)
+        conflicts = services.integration.sync_task(worktree.path, base_ref)
 
+        with write_session(services.session_factory) as s:
+            stored = s.get_one(Task, task.id)
+            if integration_branch is not None and stored.mission_id:
+                stored_mission = s.get_one(Mission, stored.mission_id)
+                if not stored_mission.integration_branch:
+                    stored_mission.integration_branch = integration_branch
+            stored.branch = worktree.branch
+            stored.worktree_path = str(worktree.path)
+            if worktree.created or not stored.base_commit:
+                stored.base_commit = worktree.base_commit
             run = Run(
                 task_id=task.id,
                 mission_id=task.mission_id,
@@ -285,7 +345,9 @@ class AgentStage:
                 provider_id=candidate.provider_id,
                 model=candidate.model,
                 runtime=candidate.runtime,
-                session_id=str(uuid.uuid4()) if candidate.runtime == "claude_code" else None,
+                session_id=((resume_from.session_id if resume_from else None) or str(uuid.uuid4()))
+                if candidate.runtime == "claude_code"
+                else None,
             )
             s.add(run)
             s.flush()
@@ -304,28 +366,23 @@ class AgentStage:
             policy_path = run_dir / "policy.json"
             policy.save(policy_path)
             transcript = services.settings.transcripts_dir / f"{run.id}.jsonl"
+            if resume_from is not None and resume_from.transcript_path:
+                transcript = Path(resume_from.transcript_path)  # the loop replays it
             run.transcript_path = str(transcript)
-            handoffs = [
-                (t.title, t.handoff)
-                for t in s.scalars(
-                    select(Task)
-                    .join(TaskDependency, TaskDependency.depends_on_id == Task.id)
-                    .where(TaskDependency.task_id == task.id)
-                )
-            ]
             request = AgentRunRequest(
                 run_id=run.id,
                 provider_id=candidate.provider_id,
                 model=candidate.model,
                 workspace=worktree.path,
                 system_prompt=build_system_prompt(role, config),
-                task_prompt=build_task_prompt(task, handoffs),
+                task_prompt=build_task_prompt(task, handoffs, conflicts),
                 policy=policy,
                 policy_path=policy_path,
                 transcript_path=transcript,
                 timeout_s=task.timeout_s,
                 budget_usd=config.budget.get("per_task_usd"),
                 session_id=run.session_id,
+                resume=resume_from is not None,
             )
             record_event(
                 s,
@@ -337,6 +394,8 @@ class AgentStage:
                     "runtime": candidate.runtime,
                     "role": role.name,
                     "reduced_control": candidate.runtime == "external_cli",
+                    "resumed_run": resume_from.id if resume_from else None,
+                    "conflicts": conflicts,
                 },
                 project_id=project.id,
             )
@@ -345,12 +404,13 @@ class AgentStage:
                 run.id,
                 task.id,
                 project.id,
-                Path(project.repo_path),
+                repo,
                 role,
                 candidate,
                 worktree,
-                task.base_commit or worktree.base_commit,
-                services.worktrees.head(worktree.path),
+                base_ref,
+                start_head,
+                task.kind,
                 policy,
                 request,
                 runtime,
@@ -384,8 +444,11 @@ class AgentStage:
             f"{prepared.role.title}: {_task_title(prepared.request.task_prompt)}\n\n"
             f"SADS task {prepared.task_id}, run {prepared.run_id}, {prepared.candidate.ref}",
         )
-        changed = services.worktrees.changed_files(wt.path, prepared.base_commit)
+        # Only the task's own work counts: changes merged in from the base are excluded.
+        base = run_git(wt.path, "merge-base", prepared.base_ref, "HEAD").stdout.strip()
+        changed = services.worktrees.changed_files(wt.path, base)
         violations = PolicyEngine(prepared.policy).check_changed_paths(changed)
+        markers = [] if violations else files_with_conflict_markers(wt.path, changed)
         quarantined = None
         if violations:
             # Keep the rejected work under a ref for inspection; the task branch goes back
@@ -444,6 +507,14 @@ class AgentStage:
             )
         if not result.ok:
             return StageOutcome.fail(result.error or "the agent reported a failure")
+        if markers:
+            return StageOutcome.fail(f"unresolved merge conflict markers in {markers[:20]}")
+        if prepared.kind is TaskKind.CODE and not changed:
+            # A summary is not evidence: a code task must leave a change to verify.
+            return StageOutcome.fail(
+                "the agent reported success but the branch has no change; "
+                f"its summary was: {result.summary[:500]}"
+            )
         if violations:
             listing = "; ".join(f"{d.target}: {d.reason}" for d in violations[:10])
             return StageOutcome.fail(
@@ -478,3 +549,25 @@ def record_probe(
 ) -> None:
     session.add(ProviderVerification(provider_id=provider_id, model=model, ok=ok, checks=checks))
     record_event(session, "provider.verified", {"provider": provider_id, "model": model, "ok": ok})
+
+
+def _resumable_run(session: Session, task_id: str, candidates: list[Candidate]) -> Run | None:
+    """The task's last run, if it was interrupted and its provider is still eligible."""
+    last = session.scalars(
+        select(Run)
+        .where(Run.task_id == task_id, Run.purpose == "task")
+        .order_by(Run.started_at.desc())
+        .limit(1)
+    ).first()
+    if last is None or last.outcome is not RunOutcome.INTERRUPTED:
+        return None
+    if last.runtime not in RESUMABLE_RUNTIMES:
+        return None
+    if last.runtime == "claude_code" and not last.session_id:
+        return None
+    if last.runtime == "sads_agent" and not (
+        last.transcript_path and Path(last.transcript_path).is_file()
+    ):
+        return None
+    refs = {c.ref for c in candidates}
+    return last if f"{last.provider_id}/{last.model}" in refs else None

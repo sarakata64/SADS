@@ -12,10 +12,10 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sads.core.enums import MissionStatus, TaskState
+from sads.core.enums import ApprovalStatus, MissionStatus, TaskState
 from sads.core.errors import ConfigurationError, GuardFailedError, NotFoundError
 from sads.core.settings import Settings
-from sads.db.models import Mission, Project, Task, TaskDependency
+from sads.db.models import Approval, Mission, Project, Task, TaskDependency
 from sads.orchestrator import missions as mission_ops
 from sads.orchestrator.state_machine import transition
 from sads.projects.config import ProjectConfig, load_project_config, write_project_config
@@ -143,3 +143,34 @@ def task_dependencies(session: Session, task_id: str) -> list[str]:
             select(TaskDependency.depends_on_id).where(TaskDependency.task_id == task_id)
         )
     )
+
+
+# --- approvals and delivery -----------------------------------------------------------
+
+
+def integration_manager(settings: Settings) -> Any:
+    from sads.vcs.integration import IntegrationManager
+    from sads.vcs.worktree import WorktreeManager
+
+    return IntegrationManager(WorktreeManager(settings.worktrees_dir), settings.home / "locks")
+
+
+def list_approvals(session: Session, status: ApprovalStatus | None = None) -> list[Approval]:
+    stmt = select(Approval).order_by(Approval.created_at.desc())
+    if status is not None:
+        stmt = stmt.where(Approval.status == status)
+    return list(session.scalars(stmt.limit(500)))
+
+
+def decide_approval(
+    session: Session, settings: Settings, approval_id: str, *, approve: bool, reason: str = ""
+) -> Approval:
+    from sads.orchestrator.delivery import decide_approval as decide
+
+    return decide(session, approval_id, approve=approve, actor=settings.human_actor, reason=reason)
+
+
+def deliver_mission(session: Session, settings: Settings, mission_id: str) -> Any:
+    from sads.orchestrator.delivery import deliver_mission as deliver
+
+    return deliver(session, integration_manager(settings), mission_id, actor=settings.human_actor)

@@ -26,6 +26,7 @@ from sads.projects.registry import get_project
 project_app = typer.Typer(help="Register and inspect projects.", no_args_is_help=True)
 mission_app = typer.Typer(help="Create, plan, approve and cancel missions.", no_args_is_help=True)
 task_app = typer.Typer(help="Inspect and steer tasks.", no_args_is_help=True)
+approval_app = typer.Typer(help="Review and decide approval requests.", no_args_is_help=True)
 
 
 @contextmanager
@@ -225,3 +226,50 @@ def task_requeue(task_id: str, reason: str = "") -> None:
         services.requeue_task(session, settings, task_id, reason)
         session.commit()
         typer.echo("requeued")
+
+
+@mission_app.command("deliver")
+def mission_deliver(mission_id: str) -> None:
+    """Request approval to deliver a completed mission, or deliver it once approved."""
+    with _db(write=True) as (session, settings):
+        outcome = services.deliver_mission(session, settings, mission_id)
+        session.commit()
+        if outcome.delivered:
+            typer.echo(f"delivered: default branch now at {outcome.commit}")
+        else:
+            typer.echo(f"approval required: {outcome.approval.id} (commit {outcome.commit[:12]})")
+            typer.echo(f"review it, then: sads approval approve {outcome.approval.id}")
+            typer.echo(f"and run again: sads mission deliver {mission_id}")
+
+
+# --- approvals -------------------------------------------------------------------------
+
+
+@approval_app.command("list")
+def approval_list(
+    pending: Annotated[bool, typer.Option(help="Only pending requests.")] = False,
+) -> None:
+    from sads.core.enums import ApprovalStatus
+
+    with _db() as (session, _):
+        rows = services.list_approvals(session, ApprovalStatus.PENDING if pending else None)
+        if not rows:
+            typer.echo("no approvals")
+        for a in rows:
+            typer.echo(f"{a.id}  {a.status.value:<9} {a.kind.value:<18} {json.dumps(a.payload)}")
+
+
+@approval_app.command("approve")
+def approval_approve(approval_id: str, reason: str = "") -> None:
+    with _db(write=True) as (session, settings):
+        services.decide_approval(session, settings, approval_id, approve=True, reason=reason)
+        session.commit()
+        typer.echo("approved")
+
+
+@approval_app.command("reject")
+def approval_reject(approval_id: str, reason: str = "") -> None:
+    with _db(write=True) as (session, settings):
+        services.decide_approval(session, settings, approval_id, approve=False, reason=reason)
+        session.commit()
+        typer.echo("rejected")

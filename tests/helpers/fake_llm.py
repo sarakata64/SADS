@@ -6,7 +6,9 @@ are recorded so tests can assert what SADS sent.
 
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -79,3 +81,68 @@ def fake_provider_file(
             )
         }
     )
+
+
+def _response(model: str, kind: str, value: Any, n: int) -> httpx.Response:
+    if kind == "text":
+        message: dict[str, Any] = {"role": "assistant", "content": value}
+    else:
+        message = {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": f"call_{n}_{i}",
+                    "type": "function",
+                    "function": {"name": name, "arguments": json.dumps(args)},
+                }
+                for i, (name, args) in enumerate(value)
+            ],
+        }
+    return httpx.Response(
+        200,
+        json={
+            "model": model,
+            "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 20},
+        },
+    )
+
+
+class ConversationLLM:
+    """Answers each conversation from its own script, chosen by ``pick(task_prompt)``.
+
+    The turn index is the number of assistant messages already in the conversation, so
+    concurrent agents never consume each other's turns. ``delay_s`` keeps requests in
+    flight long enough to observe concurrency.
+    """
+
+    def __init__(self, pick: Callable[[str], list[Turn]], *, delay_s: float = 0.0) -> None:
+        self.pick = pick
+        self.delay_s = delay_s
+        self.requests: list[dict[str, Any]] = []
+        self.active = 0
+        self.peak = 0
+
+    async def handler(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.requests.append(body)
+        self.active += 1
+        self.peak = max(self.peak, self.active)
+        try:
+            if self.delay_s:
+                await asyncio.sleep(self.delay_s)
+            messages = body["messages"]
+            prompt = next(m["content"] for m in messages if m["role"] == "user")
+            turn = sum(1 for m in messages if m["role"] == "assistant")
+            script = self.pick(prompt)
+            if turn >= len(script):
+                return httpx.Response(500, json={"error": "script exhausted"})
+            kind, value = script[turn]
+            return _response(body["model"], kind, value, len(self.requests))
+        finally:
+            self.active -= 1
+
+    @property
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self.handler)

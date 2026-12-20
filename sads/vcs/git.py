@@ -8,7 +8,9 @@ or a credential prompt can never hang or crash SADS.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,22 +46,37 @@ def _env() -> dict[str, str]:
     return env
 
 
+LOCK_RETRIES = 4
+_TRANSIENT_LOCK = re.compile(
+    r"\.lock': File exists|Unable to create '.*\.lock'|cannot lock ref|"
+    r"Permission denied|Resource temporarily unavailable",
+    re.IGNORECASE,
+)
+
+
 def run_git(
     cwd: Path, *args: str, check: bool = True, timeout: float = 120, input_text: str | None = None
 ) -> GitResult:
     argv = ["git", "-c", "core.quotepath=false", *args]
-    proc = subprocess.run(
-        argv,
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        env=_env(),
-        timeout=timeout,
-        input=input_text,
-        check=False,
-    )
+    for attempt in range(LOCK_RETRIES + 1):
+        proc = subprocess.run(
+            argv,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=_env(),
+            timeout=timeout,
+            input=input_text,
+            check=False,
+        )
+        # Another git process (or, on Windows, an indexer or antivirus scan) briefly holds
+        # a lock file. Retry; a lock left by a crashed process still fails in the end.
+        if proc.returncode == 0 or not _TRANSIENT_LOCK.search(proc.stderr):
+            break
+        if attempt < LOCK_RETRIES:
+            time.sleep(0.2 * 2**attempt)
     if check and proc.returncode != 0:
         raise GitError(list(args), proc.returncode, proc.stderr)
     return GitResult(proc.returncode, proc.stdout, proc.stderr)

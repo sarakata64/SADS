@@ -102,6 +102,8 @@ class Mission(TimestampMixin, Base):
     budget: Mapped[dict[str, Any]] = mapped_column(default=dict)
     plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     integration_branch: Mapped[str | None] = mapped_column(String(300), default=None)
+    delivered_commit: Mapped[str | None] = mapped_column(String(64), default=None)
+    delivered_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 class Task(TimestampMixin, Base):
@@ -236,6 +238,9 @@ class Approval(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
     task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id"), default=None, index=True)
+    mission_id: Mapped[str | None] = mapped_column(
+        ForeignKey("missions.id"), default=None, index=True
+    )
     kind: Mapped[ApprovalKind] = mapped_column(_enum(ApprovalKind))
     payload: Mapped[dict[str, Any]] = mapped_column(default=dict)
     requested_by: Mapped[str] = mapped_column(String(100))

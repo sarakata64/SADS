@@ -9,9 +9,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 import time
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -50,8 +52,17 @@ def safe_dirname(text: str) -> str:
 
 
 class WorktreeManager:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, locks_dir: Path | None = None) -> None:
         self.root = root
+        self.locks_dir = locks_dir or root.parent / "locks"
+
+    def repo_lock(self, repo: Path) -> AbstractContextManager[object]:
+        """Serialises worktree administration (add, prune, remove) per repository:
+        ``git worktree prune`` running during another ``add`` could drop its metadata."""
+        from sads.vcs.locks import locked
+
+        digest = hashlib.sha1(str(repo.resolve()).encode(), usedforsecurity=False).hexdigest()
+        return locked(self.locks_dir / f"repo-{digest[:16]}.lock", timeout_s=300)
 
     def path_for(self, project_name: str, task_id: str) -> Path:
         return self.root / safe_dirname(project_name) / task_id[:12]
@@ -67,28 +78,30 @@ class WorktreeManager:
                 raise WorktreeError(f"{path} is on '{current}', expected '{branch}'")
             base = run_git(repo, "merge-base", base_ref, branch).stdout.strip()
             return Worktree(path, branch, base, created=False)
-        if path.exists():
-            shutil.rmtree(path, ignore_errors=True)  # stale directory without a worktree
-        run_git(repo, "worktree", "prune")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        base_commit = run_git(
-            repo, "rev-parse", "--verify", f"{base_ref}^{{commit}}"
-        ).stdout.strip()
-        exists = run_git(
-            repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False
-        )
-        if exists.returncode == 0:
-            run_git(repo, "worktree", "add", str(path), branch)
-            base_commit = run_git(repo, "merge-base", base_ref, branch).stdout.strip()
-        else:
-            run_git(repo, "worktree", "add", "-b", branch, str(path), base_commit)
+        with self.repo_lock(repo):
+            if path.exists():
+                shutil.rmtree(path, ignore_errors=True)  # stale directory without a worktree
+            run_git(repo, "worktree", "prune")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            base_commit = run_git(
+                repo, "rev-parse", "--verify", f"{base_ref}^{{commit}}"
+            ).stdout.strip()
+            exists = run_git(
+                repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", check=False
+            )
+            if exists.returncode == 0:
+                run_git(repo, "worktree", "add", str(path), branch)
+                base_commit = run_git(repo, "merge-base", base_ref, branch).stdout.strip()
+            else:
+                run_git(repo, "worktree", "add", "-b", branch, str(path), base_commit)
         return Worktree(path, branch, base_commit, created=True)
 
     def commit_all(self, path: Path, message: str) -> str:
         """Commit every change in the worktree. Returns the resulting HEAD."""
         run_git(path, "add", "-A")
         staged = run_git(path, "diff", "--cached", "--quiet", check=False)
-        if staged.returncode == 1:
+        merging = run_git(path, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False)
+        if staged.returncode == 1 or merging.returncode == 0:
             # --no-verify: with core.hooksPath pointing into the repository (e.g. husky), the
             # hook scripts are files the agent may have just edited. Executing them here
             # would run agent-written code outside the policy. Verification belongs to
@@ -118,9 +131,10 @@ class WorktreeManager:
     def remove(self, repo: Path, path: Path, *, attempts: int = 5) -> None:
         for attempt in range(attempts):
             try:
-                if path.exists():
-                    run_git(repo, "worktree", "remove", "--force", str(path))
-                run_git(repo, "worktree", "prune")
+                with self.repo_lock(repo):
+                    if path.exists():
+                        run_git(repo, "worktree", "remove", "--force", str(path))
+                    run_git(repo, "worktree", "prune")
                 return
             except GitError:
                 if attempt == attempts - 1:

@@ -107,6 +107,8 @@ class MissionOut(BaseModel):
     status: MissionStatus
     plan: dict[str, Any] | None
     integration_branch: str | None
+    delivered_commit: str | None = None
+    delivered_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -145,3 +147,26 @@ class TaskDetailOut(TaskOut):
 
 class MissionDetailOut(MissionOut):
     tasks: list[TaskOut]
+
+
+class ApprovalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    project_id: str
+    task_id: str | None
+    mission_id: str | None
+    kind: str
+    payload: dict[str, Any]
+    requested_by: str
+    status: str
+    decided_by: str | None
+    decided_at: datetime | None
+    reason: str
+    created_at: datetime
+
+
+class DeliveryOut(BaseModel):
+    delivered: bool
+    commit: str
+    approval: ApprovalOut

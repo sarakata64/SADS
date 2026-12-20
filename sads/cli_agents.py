@@ -197,6 +197,7 @@ def run_scheduler(
     from sads.core.logging import configure_logging
     from sads.db.session import create_db_engine, create_session_factory
     from sads.orchestrator.dispatch import AgentStage, create_agent_services
+    from sads.orchestrator.integrate import IntegrationStage
     from sads.orchestrator.scheduler import Scheduler, SchedulerConfig
 
     settings = Settings()
@@ -210,7 +211,10 @@ def run_scheduler(
         raise _fail(exc) from exc
     scheduler = Scheduler(
         factory,
-        {TaskState.READY: AgentStage(services)},
+        {
+            TaskState.READY: AgentStage(services),
+            TaskState.INTEGRATING: IntegrationStage(services),
+        },
         SchedulerConfig(max_concurrency=max_concurrency),
     )
 

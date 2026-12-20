@@ -140,11 +140,11 @@ Every transition is one DB transaction that also writes an `Event`. Illegal tran
 - **Timeouts and limits.** Each run has a wall-clock limit, an idle-output limit and a max-turns limit. On expiry the whole process tree is killed through `psutil`.
 - **Retry.** Retries use exponential backoff, and the retry prompt includes the failure evidence. A rate-limit or quota error opens a circuit breaker on that provider instead of consuming attempts.
 - **Agent communication.** Agents communicate through artifacts the orchestrator controls: task handoff summaries, commits, review findings, and a per-mission message board injected into dependent tasks' prompts.
-- **Crash recovery** runs at startup and periodically:
-  1. Find runs whose process is gone or whose heartbeat is stale. The PID is checked together with its creation time, to avoid PID reuse.
-  2. Save uncommitted worktree changes to a `wip/` checkpoint commit.
-  3. Mark the run `INTERRUPTED`. Resume it if the runtime supports sessions; otherwise restart from the checkpoint.
-  4. Release expired leases.
+- **Crash recovery** runs at startup and on every scheduler tick:
+  1. Find leases whose owner process is provably gone (host, pid and process start time) or whose lease expired.
+  2. Close the task's open run as `INTERRUPTED`. If the agent process outlived its scheduler, stop its process tree, but only when both its pid and its start time match what SADS recorded at launch.
+  3. Move the task to `RETRY_WAIT` (or `NEEDS_HUMAN` when attempts are exhausted). The worktree, with any uncommitted work, is kept as is.
+  4. On the next dispatch, if the last run was interrupted and its provider is still eligible, the run **resumes**: Claude Code with `--resume <session>`, `sads_agent` by replaying its transcript. Other runtimes restart from the worktree's current state.
 
 ---
 
@@ -316,7 +316,17 @@ The body is a provider-neutral prompt.
   git worktree add <SADS_HOME>/worktrees/<project>/<task> -b sads/<task-id>-<slug> <base>
   ```
   The agent's working directory is that worktree and nothing else.
-- **Integration.** A task branch that passes its gates is merged into `sads/integration/<mission>`, then the gates re-run.
+- **Integration.** Each mission has an integration branch `sads/integration/<mission8>-<slug>`, created from the default branch. Task branches start from it.
+  - Before each agent run, SADS merges the integration branch into the task branch. A conflict is left in the task worktree, and the agent's prompt lists the files to resolve. SADS never resolves a conflict by picking a side. Leftover conflict markers fail the run.
+  - After review, the `INTEGRATING` stage merges the task branch (`--no-ff`) in a dedicated integration worktree, one merge at a time per mission. A conflict fails the attempt; the retry goes through the sync above.
+  - The write-scope check covers only the task's own changes: it diffs from the merge base with the integration branch, so work merged in from other tasks is excluded.
+  - A code task whose run leaves no change fails: a summary is not evidence.
+- **Delivery.** `sads mission deliver <id>` (or `POST /missions/{id}/deliver`) on a completed mission creates a `merge_protected` approval naming the exact integration commit. A human approves it (`sads approval approve`). The next `deliver` then fast-forwards the default branch. If the default branch is checked out, its working tree must be clean; if it moved since the mission started, delivery is refused. A new commit on the integration branch after approval needs a new approval.
+- **Locks.** Lock files in `SADS_HOME/locks` (exclusive create, owner = worker id) serialise:
+  - worktree administration per repository;
+  - merges per mission.
+
+  A lock whose owner is provably dead, or that is older than six hours, is broken. Git commands are retried when another process briefly holds a git lock file, which is common on Windows.
 - **Approvals.** These always require an `Approval`:
   - merges into protected branches;
   - pushes;
@@ -324,7 +334,7 @@ The body is a provider-neutral prompt.
   - branch deletion.
 
   SADS never force-pushes.
-- **Cleanup.** Worktrees are removed after integration or cancellation. Windows file locks are handled with retry + `git worktree prune`.
+- **Cleanup.** A task's worktree is removed once its branch is integrated; the branch is kept. Removal retries with backoff because Windows keeps files locked briefly after a process exits.
 
 ---
 

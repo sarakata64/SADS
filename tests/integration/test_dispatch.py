@@ -273,3 +273,18 @@ async def test_external_cli_read_only_role_cannot_change_anything(
         started = s.scalars(select(Event).where(Event.topic == "run.started")).one()
         assert started.payload["reduced_control"] is True
     assert run_git(repo, "show", f"{t.branch}:src/app.py").stdout == "V = 1\n"
+
+
+async def test_code_task_without_changes_is_not_a_success(
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    session: Session,
+    demo: Project,
+) -> None:
+    task = start(session, demo, "backend-engineer", max_attempts=1)
+    llm = ScriptedLLM([("tools", [("finish", {"summary": "All done, V is 2."})])])
+    await run_once(services(settings, session_factory, llm))
+    with session_factory() as s:
+        t = s.get_one(Task, task.id)
+        assert t.state is TaskState.NEEDS_HUMAN
+        assert "no change" in (t.last_error or "") and "V is 2" in (t.last_error or "")
