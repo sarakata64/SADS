@@ -172,7 +172,8 @@ def test_absolute_paths_outside_workspace_are_denied(tmp_path: Path) -> None:
 
 def test_destructive_denials_are_flagged_for_approval(tmp_path: Path) -> None:
     pe = engine(tmp_path / "ws")
-    assert pe.check_command("git push").needs_approval
+    assert pe.check_command("git reset --hard HEAD~1").needs_approval
+    assert not pe.check_command("git push").needs_approval  # reserved to SADS
     assert not pe.check_command("sudo ls").needs_approval
 
 
@@ -212,3 +213,35 @@ def test_policy_round_trip(tmp_path: Path) -> None:
     path = tmp_path / "policy.json"
     policy.save(path)
     assert RunPolicy.load(path) == policy
+
+
+def test_approved_commands_lift_only_approvable_refusals(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    outside = tmp_path / "elsewhere"
+    approved = [
+        "git reset --hard HEAD~1",
+        "git checkout main",
+        "cat .env",
+        "git push",  # not approvable: stays refused even if listed
+        "sudo ls",
+        f"cat {outside}",
+    ]
+    pe = PolicyEngine(
+        RunPolicy(
+            run_id="r1",
+            project_id="p1",
+            role="backend-engineer",
+            workspace=str(ws),
+            tools=["read", "shell"],
+            approved_commands=approved,
+        )
+    )
+    assert pe.check_command("git reset --hard HEAD~1").allowed
+    assert pe.check_command("  git checkout main ").allowed
+    assert pe.check_command("cat .env").allowed
+    assert not pe.check_command("git reset --hard HEAD~2").allowed
+    assert not pe.check_command("git push").allowed
+    assert not pe.check_command("sudo ls").allowed
+    assert not pe.check_command(f"cat {outside}").allowed
+    assert not engine(tmp_path / "ws2").check_command("git reset --hard HEAD~1").allowed

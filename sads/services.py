@@ -174,3 +174,19 @@ def deliver_mission(session: Session, settings: Settings, mission_id: str) -> An
     from sads.orchestrator.delivery import deliver_mission as deliver
 
     return deliver(session, integration_manager(settings), mission_id, actor=settings.human_actor)
+
+
+async def verify_mission(settings: Settings, session_factory: Any, mission_id: str) -> Any:
+    """Re-run the gates on the mission's integration commit (evidence for delivery)."""
+    from sads.orchestrator.quality import verify_mission as verify
+
+    with session_factory() as s:
+        if s.get(Mission, mission_id) is None:
+            raise NotFoundError(f"no mission '{mission_id}'")
+    return await verify(settings, session_factory, integration_manager(settings), mission_id)
+
+
+def verify_audit(session: Session) -> Any:
+    from sads.security.audit import verify_chain
+
+    return verify_chain(session)

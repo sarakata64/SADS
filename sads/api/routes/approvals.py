@@ -1,4 +1,4 @@
-"""Approvals and mission delivery."""
+"""Approvals, mission verification and delivery, audit chain verification."""
 
 from __future__ import annotations
 
@@ -8,7 +8,13 @@ from fastapi import APIRouter, Query
 
 from sads import services
 from sads.api.deps import Ctx, ReadSession, WriteSession
-from sads.api.schemas import ApprovalOut, DeliveryOut, ReasonIn
+from sads.api.schemas import (
+    ApprovalOut,
+    AuditVerifyOut,
+    DeliveryOut,
+    ReasonIn,
+    VerificationOut,
+)
 from sads.core.enums import ApprovalStatus
 
 router = APIRouter()
@@ -48,4 +54,28 @@ def deliver(mission_id: str, ctx: Ctx, session: WriteSession) -> DeliveryOut:
         delivered=outcome.delivered,
         commit=outcome.commit,
         approval=ApprovalOut.model_validate(outcome.approval),
+    )
+
+
+@router.post("/missions/{mission_id}/verify", response_model=VerificationOut, tags=["missions"])
+async def verify(mission_id: str, ctx: Ctx) -> VerificationOut:
+    """Re-run the gates on the integration commit. Delivery requires a passing result."""
+    outcome = await services.verify_mission(ctx.settings, ctx.session_factory, mission_id)
+    return VerificationOut(
+        mission_id=outcome.mission_id,
+        commit=outcome.commit,
+        passed=outcome.passed,
+        results=outcome.results,
+        report=outcome.report,
+    )
+
+
+@router.get("/audit/verify", response_model=AuditVerifyOut, tags=["audit"])
+def verify_audit(session: ReadSession) -> AuditVerifyOut:
+    report = services.verify_audit(session)
+    return AuditVerifyOut(
+        ok=report.ok,
+        checked=report.checked,
+        first_broken_seq=report.first_broken_seq,
+        detail=report.detail,
     )

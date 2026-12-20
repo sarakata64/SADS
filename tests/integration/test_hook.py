@@ -62,7 +62,7 @@ def test_hook_allows_denies_and_audits(tmp_path: Path) -> None:
 
     records = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
     assert [r["decision"] for r in records] == ["allow", "deny", "deny"]
-    assert records[2]["needs_approval"] is True and records[2]["run_id"] == "run1"
+    assert records[2]["needs_approval"] is False and records[2]["run_id"] == "run1"
 
 
 def test_hook_honours_the_cli_scratch_directory(tmp_path: Path) -> None:

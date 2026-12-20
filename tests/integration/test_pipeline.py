@@ -1,11 +1,9 @@
-"""Phase 5 end to end: parallel agents, integration branch, conflict resolution by the
-agent, crash resume and delivery after approval. Gates and review are stand-ins here
-(the real ones arrive in phase 6): the gate double records a passing result at the
-task's exact head commit, which the state machine requires for DONE."""
+"""End to end: parallel agents, real gates, integration branch, conflict resolution by
+the agent, crash resume, verification of the integration commit and delivery after
+approval. Review is a pass-through here; ``test_quality`` covers the real one."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 import subprocess
 import sys
@@ -24,6 +22,7 @@ from sads.orchestrator.delivery import DeliveryError, decide_approval, deliver_m
 from sads.orchestrator.dispatch import AgentServices, AgentStage
 from sads.orchestrator.integrate import IntegrationStage
 from sads.orchestrator.missions import TaskPlan, approve_plan, attach_plan, create_mission
+from sads.orchestrator.quality import GatingStage, verify_mission
 from sads.orchestrator.recovery import recover, stop_orphan
 from sads.orchestrator.scheduler import Lease, Scheduler, SchedulerConfig, StageOutcome
 from sads.projects.config import GateSpec, ProjectConfig
@@ -38,7 +37,9 @@ from tests.helpers.fake_llm import ConversationLLM, Turn, fake_provider_file
 
 S = TaskState
 CONFIG = ProjectConfig(
-    name="shop", gates={"unit": GateSpec(command=["pytest"])}, max_parallel_tasks=2
+    name="shop",
+    gates={"unit": GateSpec(command=["python", "-c", "print('unit ok')"])},
+    max_parallel_tasks=2,
 )
 FAST = SchedulerConfig(
     max_concurrency=4,
@@ -86,24 +87,6 @@ def make_services(
 def pipeline(svc: AgentServices) -> Scheduler:
     sf = svc.session_factory
 
-    async def gate(lease: Lease) -> StageOutcome:
-        def record() -> None:
-            with write_session(sf) as s:
-                task = s.get_one(Task, lease.task_id)
-                for name in task.required_gates:
-                    s.add(
-                        GateResult(
-                            task_id=task.id,
-                            gate=name,
-                            status=GateStatus.PASSED,
-                            commit_sha=task.head_commit or "",
-                        )
-                    )
-                s.commit()
-
-        await asyncio.to_thread(record)
-        return StageOutcome.ok(S.REVIEW)
-
     async def review(lease: Lease) -> StageOutcome:
         return StageOutcome.ok(S.INTEGRATING)
 
@@ -111,7 +94,7 @@ def pipeline(svc: AgentServices) -> Scheduler:
         sf,
         {
             S.READY: AgentStage(svc),
-            S.GATING: gate,
+            S.GATING: GatingStage(svc),
             S.REVIEW: review,
             S.INTEGRATING: IntegrationStage(svc),
         },
@@ -202,7 +185,17 @@ async def test_parallel_tasks_conflict_resolution_and_delivery(
     assert "<<<<<<<" not in config_py and "PORT = " in config_py
     assert run_git(repo, "show", "main:src/config.py").stdout == "PORT = 80\n"  # not yet
 
-    # Delivery needs a human approval naming the exact commit.
+    # Delivery needs the gates re-run on the integration commit...
+    with write_session(session_factory) as s, pytest.raises(DeliveryError, match="verify"):
+        deliver_mission(s, svc.integration, mission.id, actor="user:owner")
+    verified = await verify_mission(settings, session_factory, svc.integration, mission.id)
+    assert verified.passed and verified.results == {"secret-scan": "passed", "unit": "passed"}
+    assert verified.commit == run_git(repo, "rev-parse", integration).stdout.strip()
+    with session_factory() as s:
+        task_gates = s.scalars(select(GateResult).where(GateResult.task_id.is_not(None))).all()
+        assert {g.gate for g in task_gates} == {"secret-scan", "unit"}
+        assert all(g.status is GateStatus.PASSED and g.log_sha256 for g in task_gates)
+    # ...and a human approval naming the exact commit.
     with write_session(session_factory) as s:
         first = deliver_mission(s, svc.integration, mission.id, actor="user:owner")
         s.commit()
@@ -238,6 +231,7 @@ async def test_delivery_approval_is_bound_to_the_commit(
     )
     await pipeline(svc).run_until_idle()
     mission_id = tasks["a"].mission_id or ""
+    await verify_mission(settings, session_factory, svc.integration, mission_id)
     with write_session(session_factory) as s:
         request = deliver_mission(s, svc.integration, mission_id, actor="user:owner")
         decide_approval(s, request.approval.id, approve=True, actor="user:owner")
@@ -247,6 +241,9 @@ async def test_delivery_approval_is_bound_to_the_commit(
     wt = svc.integration.worktree_path("shop", mission_id)
     (wt / "late.txt").write_text("late\n", encoding="utf-8")
     svc.worktrees.commit_all(wt, "late change")
+    with write_session(session_factory) as s, pytest.raises(DeliveryError, match="verify"):
+        deliver_mission(s, svc.integration, mission_id, actor="user:owner")
+    await verify_mission(settings, session_factory, svc.integration, mission_id)
     with write_session(session_factory) as s:
         again = deliver_mission(s, svc.integration, mission_id, actor="user:owner")
         s.commit()

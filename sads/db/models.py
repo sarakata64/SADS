@@ -215,10 +215,15 @@ class ProviderVerification(Base):
 
 class GateResult(Base):
     __tablename__ = "gate_results"
-    __table_args__ = (Index("ix_gate_results_task_gate_commit", "task_id", "gate", "commit_sha"),)
+    __table_args__ = (
+        Index("ix_gate_results_task_gate_commit", "task_id", "gate", "commit_sha"),
+        Index("ix_gate_results_mission_gate_commit", "mission_id", "gate", "commit_sha"),
+    )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
-    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"))
+    # A task's gates, or a mission's gates re-run on its integration commit.
+    task_id: Mapped[str | None] = mapped_column(ForeignKey("tasks.id"), default=None)
+    mission_id: Mapped[str | None] = mapped_column(ForeignKey("missions.id"), default=None)
     run_id: Mapped[str | None] = mapped_column(ForeignKey("runs.id"), default=None)
     gate: Mapped[str] = mapped_column(String(64))
     command: Mapped[str] = mapped_column(Text, default="")

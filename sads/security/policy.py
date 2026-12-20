@@ -63,6 +63,9 @@ class RunPolicy(BaseModel):
     extra_dirs: list[str] = Field(default_factory=list)  # e.g. the CLI's own scratch dir
     audit_log: str | None = None
     max_command_chars: int = 8000
+    # Exact commands a human approved for this task. They lift only the refusals marked
+    # ``needs_approval``; every other rule still applies to them.
+    approved_commands: list[str] = Field(default_factory=list)
 
     def save(self, path: Path) -> None:
         path.write_text(self.model_dump_json(indent=2), encoding="utf-8")
@@ -128,19 +131,19 @@ SECRET_EXCEPTIONS = (".env.example", ".env.sample", ".env.template")
 
 _DENY_COMMANDS: list[tuple[str, str, bool]] = [
     # (regex, reason, needs_approval)
-    (r"\bgit\s+push\b", "pushing is reserved to SADS after approval", True),
+    (r"\bgit\s+push\b", "pushing is reserved to SADS after approval", False),
     (r"\bgit\s+remote\b", "changing git remotes is not allowed", False),
     (r"\bgit\s+config\b.*--(global|system)\b", "global git configuration is off-limits", False),
     (r"\bgit\s+reset\b.*--hard\b", "hard reset is destructive", True),
     (
         r"\bgit\s+(tag|filter-branch|filter-repo|update-ref|worktree|replace)\b",
         "history/ref administration is reserved to SADS",
-        True,
+        False,
     ),
     (
         r"\bgit\s+branch\s+(-\w*[dDmM]\w*|--delete|--move)\b",
         "deleting or renaming branches is reserved to SADS",
-        True,
+        False,
     ),
     (r"\bgit\s+(clone|fetch|pull)\b", "network git operations are reserved to SADS", False),
     (r"\b(sudo|su|runas|doas)\b", "privilege escalation is not allowed", False),
@@ -159,13 +162,13 @@ _DENY_COMMANDS: list[tuple[str, str, bool]] = [
     (
         r"\b(npm|pnpm|yarn)\s+publish\b|\btwine\s+upload\b|\bcargo\s+publish\b|\bdocker\s+push\b|\bgh\s+(release|pr\s+merge|repo)\b|\bgem\s+push\b",
         "publishing is reserved to the release process",
-        True,
+        False,
     ),
     (r"\bdocker\s+run\b.*--privileged", "privileged containers are not allowed", False),
     (
         r"\brm\s+(-\w*\s+)*(/|~|\$HOME|\*)(\s|$)",
         "recursive deletion of a root or home directory",
-        True,
+        False,
     ),
     (
         r"(^|[\s\"'=/\\])\.(git|sads|claude)([/\\]|[\s\"']|$)",
@@ -283,20 +286,21 @@ class PolicyEngine:
         if len(command) > self.policy.max_command_chars:
             return self._deny(SHELL, "command too long to audit", command[:200])
         lowered = command.lower()
+        approved = command.strip() in {c.strip() for c in self.policy.approved_commands}
         for pattern, reason, approval in _DENY_COMMANDS:
-            if re.search(pattern, lowered):
+            if re.search(pattern, lowered) and not (approval and approved):
                 return self._deny(SHELL, reason, command, approval=approval)
         if not self.policy.allow_web and re.search(_NETWORK_COMMANDS, lowered):
             return self._deny(SHELL, "network commands are not allowed for this role", command)
         for branch in self.policy.protected_branches:
-            if re.search(
+            if not approved and re.search(
                 rf"\bgit\s+(checkout|switch|merge|rebase)\b[^\n;&|]*\b{re.escape(branch.lower())}\b",
                 lowered,
             ):
                 return self._deny(
                     SHELL, f"'{branch}' is a protected branch", command, approval=True
                 )
-        secrets = _secret_tokens(command)
+        secrets = [] if approved else _secret_tokens(command)
         if secrets:
             return self._deny(
                 SHELL, f"commands may not touch secret files: {secrets[:3]}", command, approval=True

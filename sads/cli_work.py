@@ -228,6 +228,31 @@ def task_requeue(task_id: str, reason: str = "") -> None:
         typer.echo("requeued")
 
 
+@mission_app.command("verify")
+def mission_verify(mission_id: str) -> None:
+    """Re-run the gates on the mission's integration commit (required before delivery)."""
+    import asyncio
+
+    settings = Settings()
+    engine = create_db_engine(settings.effective_database_url)
+    try:
+        outcome = asyncio.run(
+            services.verify_mission(settings, create_session_factory(engine), mission_id)
+        )
+    except SADSError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    finally:
+        engine.dispose()
+    for gate, status in outcome.results.items():
+        typer.echo(f"{status:<8} {gate}")
+    if not outcome.passed:
+        typer.echo(outcome.report, err=True)
+        typer.echo(f"verification failed at {outcome.commit[:12]}", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(f"verified at {outcome.commit[:12]}; next: sads mission deliver {mission_id}")
+
+
 @mission_app.command("deliver")
 def mission_deliver(mission_id: str) -> None:
     """Request approval to deliver a completed mission, or deliver it once approved."""
@@ -273,3 +298,24 @@ def approval_reject(approval_id: str, reason: str = "") -> None:
         services.decide_approval(session, settings, approval_id, approve=False, reason=reason)
         session.commit()
         typer.echo("rejected")
+
+
+# --- audit ----------------------------------------------------------------------------
+
+audit_app = typer.Typer(help="Audit log.", no_args_is_help=True)
+
+
+@audit_app.command("verify")
+def audit_verify() -> None:
+    """Check the audit log's hash chain: any edited, deleted or reordered row is reported."""
+    with _db() as (session, _):
+        report = services.verify_audit(session)
+    if report.ok:
+        typer.echo(f"audit chain intact ({report.checked} records)")
+        return
+    typer.echo(
+        f"audit chain BROKEN at seq {report.first_broken_seq} after {report.checked} "
+        f"valid records: {report.detail}",
+        err=True,
+    )
+    raise typer.Exit(code=2)

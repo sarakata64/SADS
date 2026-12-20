@@ -18,12 +18,13 @@ app.add_typer(token_app, name="token")
 
 
 def _register_work_commands() -> None:
-    from sads.cli_work import approval_app, mission_app, project_app, task_app
+    from sads.cli_work import approval_app, audit_app, mission_app, project_app, task_app
 
     app.add_typer(project_app, name="project")
     app.add_typer(mission_app, name="mission")
     app.add_typer(task_app, name="task")
     app.add_typer(approval_app, name="approval")
+    app.add_typer(audit_app, name="audit")
 
     from sads.cli_agents import plan_auto, provider_app, run_scheduler, secret_app
 

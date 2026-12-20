@@ -202,9 +202,34 @@ class IntegrationManager:
                 run_git(repo, "update-ref", f"refs/heads/{target}", new, old)
             return new
 
+    def verification_path(self, project_name: str, mission_id: str) -> Path:
+        return self.worktrees.root / safe_dirname(project_name) / f"verify-{mission_id[:12]}"
+
+    def verification_checkout(
+        self, repo: Path, project_name: str, mission_id: str, commit: str
+    ) -> Path:
+        """A detached checkout of ``commit``, for re-running gates on the integration result.
+
+        It is separate from the integration worktree, so a merge cannot change files
+        while gates run; the evidence is therefore exactly about ``commit``.
+        """
+        path = self.verification_path(project_name, mission_id)
+        if not (path.is_dir() and (path / ".git").exists()):
+            with self.worktrees.repo_lock(repo):
+                run_git(repo, "worktree", "prune")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                run_git(repo, "worktree", "add", "--detach", str(path), commit)
+        else:
+            run_git(path, "checkout", "--force", "--detach", commit)
+            run_git(path, "clean", "-fd")
+        return path
+
     def remove_worktree(self, repo: Path, project_name: str, mission_id: str) -> None:
         path = self.worktree_path(project_name, mission_id)
         self.worktrees.remove(repo, path)
+        verify = self.verification_path(project_name, mission_id)
+        if verify.exists():
+            self.worktrees.remove(repo, verify)
 
 
 def checked_out_at(repo: Path, branch: str) -> Path | None:

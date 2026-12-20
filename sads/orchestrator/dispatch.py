@@ -26,10 +26,18 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from sads.agents.roles import Role, get_role, load_skills
-from sads.core.enums import RunOutcome, TaskKind, TaskState
+from sads.core.enums import ApprovalKind, ApprovalStatus, RunOutcome, TaskKind, TaskState
 from sads.core.errors import NotFoundError
 from sads.core.settings import Settings
-from sads.db.models import Mission, Project, ProviderVerification, Run, Task, TaskDependency
+from sads.db.models import (
+    Approval,
+    Mission,
+    Project,
+    ProviderVerification,
+    Run,
+    Task,
+    TaskDependency,
+)
 from sads.db.session import write_session
 from sads.db.types import utcnow
 from sads.orchestrator.events import EventBus, EventMessage, record_event
@@ -362,6 +370,7 @@ class AgentStage:
                 allow_web=role.web,
                 protected_branches=list(project.protected_branches),
                 audit_log=str(run_dir / "audit.jsonl"),
+                approved_commands=approved_commands(s, task.id),
             )
             policy_path = run_dir / "policy.json"
             policy.save(policy_path)
@@ -482,6 +491,7 @@ class AgentStage:
             task.head_commit = head
             task.handoff = result.summary[:20_000]
             denied = sum(1 for r in audit if r.get("decision") == "deny")
+            requested = request_command_approvals(s, task, run.id, audit)
             record_event(
                 s,
                 "run.finished",
@@ -494,6 +504,7 @@ class AgentStage:
                     "cost_usd": result.cost_usd,
                     "head": head,
                     "quarantined_ref": quarantined,
+                    "approvals_requested": requested,
                 },
                 project_id=task.project_id,
             )
@@ -522,6 +533,71 @@ class AgentStage:
                 f"the run's work is kept at {quarantined}"
             )
         return StageOutcome.ok(TaskState.GATING, f"{len(changed)} files changed at {head[:12]}")
+
+
+COMMAND_APPROVAL_KINDS = (ApprovalKind.DESTRUCTIVE_COMMAND, ApprovalKind.SECRET_ACCESS)
+
+
+def approved_commands(session: Session, task_id: str) -> list[str]:
+    """Commands a human approved for this task: they become allowed on later attempts."""
+    return [
+        str(a.payload.get("command", ""))
+        for a in session.scalars(
+            select(Approval).where(
+                Approval.task_id == task_id,
+                Approval.kind.in_(COMMAND_APPROVAL_KINDS),
+                Approval.status == ApprovalStatus.APPROVED,
+            )
+        )
+        if a.payload.get("command")
+    ]
+
+
+def request_command_approvals(
+    session: Session, task: Task, run_id: str, audit: list[dict[str, object]]
+) -> list[str]:
+    """Turn refusals a human could authorise into approval requests (one per command).
+
+    Only exact commands are ever approved; pushing, publishing and ref administration
+    are never approvable for an agent (the policy does not flag them).
+    """
+    known = {
+        str(a.payload.get("command"))
+        for a in session.scalars(
+            select(Approval).where(
+                Approval.task_id == task.id, Approval.kind.in_(COMMAND_APPROVAL_KINDS)
+            )
+        )
+    }
+    created: list[str] = []
+    for record in audit:
+        if record.get("decision") != "deny" or not record.get("needs_approval"):
+            continue
+        command = str(record.get("target", ""))
+        if record.get("category") != "shell" or not command or command in known:
+            continue
+        reason = str(record.get("reason", ""))
+        approval = Approval(
+            project_id=task.project_id,
+            task_id=task.id,
+            mission_id=task.mission_id,
+            kind=ApprovalKind.SECRET_ACCESS
+            if "secret" in reason
+            else ApprovalKind.DESTRUCTIVE_COMMAND,
+            payload={"command": command, "reason": reason, "run_id": run_id, "role": task.role},
+            requested_by=f"agent:{task.role}",
+        )
+        session.add(approval)
+        session.flush()
+        record_event(
+            session,
+            "approval.requested",
+            {"approval_id": approval.id, "kind": approval.kind.value, "task_id": task.id},
+            project_id=task.project_id,
+        )
+        known.add(command)
+        created.append(approval.id)
+    return created
 
 
 def create_agent_services(

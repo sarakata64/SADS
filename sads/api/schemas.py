@@ -170,3 +170,18 @@ class DeliveryOut(BaseModel):
     delivered: bool
     commit: str
     approval: ApprovalOut
+
+
+class VerificationOut(BaseModel):
+    mission_id: str
+    commit: str
+    passed: bool
+    results: dict[str, str]
+    report: str
+
+
+class AuditVerifyOut(BaseModel):
+    ok: bool
+    checked: int
+    first_broken_seq: int | None = None
+    detail: str = ""

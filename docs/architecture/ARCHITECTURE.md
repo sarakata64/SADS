@@ -137,6 +137,8 @@ Every transition is one DB transaction that also writes an `Event`. Illegal tran
   4. After the run, SADS commits what the agent left under its own identity, ingests the hook's decisions into the audit chain and checks every changed path against the role's write scope.
   5. If a path is out of scope, the run's commit is kept under `refs/sads/rejected/<run>` and the task branch goes back to where it was before the run. The task fails with the list of offending paths.
   6. Otherwise the task moves to `GATING`.
+  7. A shell command the policy refused with `needs_approval` (hard reset, checkout of a protected branch, a command that names a secret file) becomes an `Approval` request (`destructive_command` or `secret_access`) holding the exact command. Once a human approves it, later runs of that task get it in `RunPolicy.approved_commands`. That lifts only the refusals marked `needs_approval`, and only for that exact string. Pushing, publishing and ref administration are never approvable for an agent.
+- **Gating, review, integration** (`sads.orchestrator.quality.GatingStage`, `ReviewStage`, then `IntegrationStage`): see section 10. A failed gate or a blocking review finding fails the attempt, and the evidence becomes the next attempt's feedback.
 - **Timeouts and limits.** Each run has a wall-clock limit, an idle-output limit and a max-turns limit. On expiry the whole process tree is killed through `psutil`.
 - **Retry.** Retries use exponential backoff, and the retry prompt includes the failure evidence. A rate-limit or quota error opens a circuit breaker on that provider instead of consuming attempts.
 - **Agent communication.** Agents communicate through artifacts the orchestrator controls: task handoff summaries, commits, review findings, and a per-mission message board injected into dependent tasks' prompts.
@@ -340,19 +342,19 @@ The body is a provider-neutral prompt.
 
 ## 10. Quality engine
 
-- **Who runs gates.** SADS runs every gate itself, never the agent. Gates run in the task worktree with a timeout, either on the host or in a Docker image when the project opts in.
-- **Evidence.** Each gate result stores the command, exit code, duration, full log + SHA-256, and commit SHA.
-- **Completion rule.** `DONE` is impossible without a passing result for every mandatory gate at the exact commit being integrated.
-- **Default gates:**
-  - build;
-  - unit tests;
-  - lint/static analysis;
-  - dependency audit;
-  - secret scan (built-in scanner, or `gitleaks` if present);
-  - SAST (`bandit`/`semgrep` if present);
-  - **independent code review** (structured findings; blocking findings fail the gate);
-  - integration/e2e/performance when declared.
+- **Who runs gates.** SADS runs every gate itself, never the agent (`sads.quality.gates.GateRunner`). A gate is an argv list declared in `.sads/project.yaml`. It runs with a timeout in the task worktree, which must be clean and at the recorded head commit. With `docker_image`, it runs in a container that mounts the worktree, with `--network none` unless `network: true`.
+- **Environment.** Gates get the allow-listed base environment. An `env` entry `NAME` passes one host variable through; `NAME=env://VAR` or `NAME=secret://name` resolves a reference (OS keychain). Every injected value is replaced by `***` in the gate log.
+- **Evidence.** Each gate result stores the command, exit code, duration, full log (`SADS_HOME/logs/gates/<task>/`) + SHA-256, and commit SHA.
+- **Built-in secret scan.** It always runs as the first gate (`secret-scan`) on the files the task changed since its merge base. It uses high-signal patterns (provider key formats, private keys, tokens) and literal credential assignments with an entropy threshold. Findings name the file, the line and the kind, never the value. A line can be exempted with `sads:allow-secret` (documented fakes).
+- **Independent review** (`REVIEW` stage). An agent with the `code-reviewer` role reads the diff in the task worktree under a read-only policy. It gets the gate results of the commit and answers with JSON: `verdict`, `summary`, `findings[severity, file, line, message]`.
+  - The router's candidates are used, preferring a model that did not write the code; a same-model review is flagged `independent_model: false` on the `review.started` event.
+  - `request_changes`, a blocking finding or an invalid answer fails the attempt; the formatted findings are the next attempt's feedback.
+  - If the reviewer modified tracked files, its review is discarded. The worktree is always restored to the reviewed commit, and untracked files are removed.
+  - Analysis tasks skip gates and review.
+- **Completion rule.** `DONE` is impossible without a passing result for every mandatory gate at the task's exact head commit (state-machine guard).
+- **Delivery rule.** Before delivery, `sads mission verify` re-runs the secret scan and every gate the mission's tasks required on the **integration commit**. It runs in a separate detached checkout (`verify-<mission>`), so a concurrent merge cannot change files mid-run. The results are stored against the mission (`gate_results.mission_id`). Delivery refuses any commit without that passing evidence, then still needs a human approval naming the same commit.
 - **Missing tools.** A gate whose tool is missing is recorded `skipped (tool not installed)`. It is never recorded as passed.
+- **Typical gates** (declared per project): build, unit tests, lint/static analysis, dependency audit, SAST, integration/e2e/performance.
 
 ---
 
@@ -364,10 +366,10 @@ The body is a provider-neutral prompt.
 | Policy outside the model | One policy engine, used by the Claude Code PreToolUse hook (`python -m sads.security.hook`) and by the `sads_agent` tool executor. It checks write scope, command allow/deny rules and paths outside the worktree. Unknown tools are denied by default |
 | External CLIs | Run only in a worktree with an allow-listed environment. After the run, any change outside the role's write scope fails the task and the work is quarantined under `refs/sads/rejected/<run>`. Flagged `reduced_control` on the run's events |
 | Shell commands | Denied: pushes, remote and global git config, hard resets, ref administration, privilege escalation, publishing, piping into a shell, network tools (unless the role has web access), any mention of `.git/`, `.sads/` or `.claude/`, any secret file name, and any argument path outside the worktree. The program itself may live anywhere (interpreters, compilers) |
-| Destructive operations | Force push, branch deletion, history rewrite on shared branches, recursive deletion outside the worktree, DB drops: denied and turned into an `Approval` request |
+| Destructive operations | Denied. Hard resets, checkouts of protected branches and commands naming secret files are flagged `needs_approval` and become an `Approval` request for that exact command (section 6). Pushes, publishing, ref and branch administration and root deletions are never approvable for an agent: SADS does them itself after approval |
 | Protected branches | Enforced by `sads.vcs` and by the policy engine |
-| Secrets | Kept in the OS keychain and referenced, never inlined. Never placed in prompts. Injected only into gate processes that declare them. Redacted from logs |
-| Auditing | Append-only, hash-chained `audit_events`. `sads audit verify` checks the chain |
+| Secrets | Kept in the OS keychain (`sads secret set`) or the environment and referenced (`secret://`, `env://`), never inlined. Never placed in prompts. Injected only into gate processes that declare them, and masked in gate logs. The built-in scanner blocks secrets in changes. The API token lives in `SADS_HOME/config/api_token` (mode 0600 on POSIX; on Windows, protected by the user profile ACL), not the keychain |
+| Auditing | Append-only, hash-chained `audit_events`. `sads audit verify` (exit code 2 when broken) and `GET /api/v1/audit/verify` check the chain and report the first broken record |
 | API | Bound to 127.0.0.1 by default. Random 256-bit bearer token created at install. Same token for WebSocket. Strict CORS |
 | Data classification | Enforced by the router (section 7.3) |
 | Resource limits | Concurrency caps, timeouts, max turns, budget caps, output-size caps |

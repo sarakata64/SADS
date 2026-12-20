@@ -1,8 +1,9 @@
 """Approvals and mission delivery.
 
 Delivering a mission moves the project's default (protected) branch to the mission's
-integration branch. It always needs a human approval that names the exact commit: if
-the integration branch moves after approval, a new approval is required.
+integration branch. It needs two things for the exact integration commit: passing gate
+results re-run on that commit (``sads mission verify``), and a human approval naming
+it. If the integration branch moves, both are needed again.
 """
 
 from __future__ import annotations
@@ -13,12 +14,21 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sads.core.enums import ApprovalKind, ApprovalStatus, AuditDecision, MissionStatus
+from sads.core.enums import (
+    ApprovalKind,
+    ApprovalStatus,
+    AuditDecision,
+    GateStatus,
+    MissionStatus,
+)
 from sads.core.errors import GuardFailedError, NotFoundError, SADSError
-from sads.db.models import Approval, Mission, Project
+from sads.db.models import Approval, GateResult, Mission, Project, Task
 from sads.db.types import utcnow
 from sads.orchestrator.events import record_event
 from sads.orchestrator.state_machine import HUMAN_ACTOR_PREFIX
+from sads.projects.config import GateSpec, ProjectConfig
+from sads.projects.registry import project_config
+from sads.quality.gates import SECRET_SCAN_GATE
 from sads.security.audit import append_audit
 from sads.vcs.integration import IntegrationManager, rev
 
@@ -67,6 +77,30 @@ def decide_approval(
     return approval
 
 
+def mission_gates(config: ProjectConfig, tasks: list[Task]) -> dict[str, GateSpec]:
+    names = set(config.mandatory_gates())
+    for task in tasks:
+        names.update(task.required_gates)
+    return {name: config.gates[name] for name in sorted(names) if name in config.gates}
+
+
+def mission_gate_status(session: Session, mission: Mission, commit: str) -> list[str]:
+    """Gates that have no passing mission-level result at ``commit``."""
+    project = session.get_one(Project, mission.project_id)
+    tasks = list(session.scalars(select(Task).where(Task.mission_id == mission.id)))
+    expected = [SECRET_SCAN_GATE, *mission_gates(project_config(project), tasks)]
+    passed = set(
+        session.scalars(
+            select(GateResult.gate).where(
+                GateResult.mission_id == mission.id,
+                GateResult.commit_sha == commit,
+                GateResult.status == GateStatus.PASSED,
+            )
+        )
+    )
+    return [g for g in expected if g not in passed]
+
+
 def deliver_mission(
     session: Session, integration: IntegrationManager, mission_id: str, *, actor: str
 ) -> DeliveryOutcome:
@@ -83,6 +117,12 @@ def deliver_mission(
     project = session.get_one(Project, mission.project_id)
     repo = Path(project.repo_path)
     commit = rev(repo, mission.integration_branch)
+    unverified = mission_gate_status(session, mission, commit)
+    if unverified:
+        raise DeliveryError(
+            f"gates {unverified} have no passing result on the integration commit "
+            f"{commit[:12]}; run 'sads mission verify {mission.id}' first"
+        )
     approvals = session.scalars(
         select(Approval)
         .where(Approval.mission_id == mission.id, Approval.kind == ApprovalKind.MERGE_PROTECTED)

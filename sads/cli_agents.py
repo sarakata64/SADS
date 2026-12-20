@@ -192,12 +192,13 @@ def plan_auto(mission_id: str) -> None:
 def run_scheduler(
     max_concurrency: Annotated[int, typer.Option(min=1, max=16)] = 2,
 ) -> None:
-    """Run the scheduler: dispatch READY tasks to agents until Ctrl+C."""
+    """Run the scheduler (agents, gates, review, integration) until Ctrl+C."""
     from sads.core.enums import TaskState
     from sads.core.logging import configure_logging
     from sads.db.session import create_db_engine, create_session_factory
     from sads.orchestrator.dispatch import AgentStage, create_agent_services
     from sads.orchestrator.integrate import IntegrationStage
+    from sads.orchestrator.quality import GatingStage, ReviewStage
     from sads.orchestrator.scheduler import Scheduler, SchedulerConfig
 
     settings = Settings()
@@ -213,6 +214,8 @@ def run_scheduler(
         factory,
         {
             TaskState.READY: AgentStage(services),
+            TaskState.GATING: GatingStage(services),
+            TaskState.REVIEW: ReviewStage(services),
             TaskState.INTEGRATING: IntegrationStage(services),
         },
         SchedulerConfig(max_concurrency=max_concurrency),
