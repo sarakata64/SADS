@@ -103,9 +103,15 @@ class GatingStage:
         plan = await asyncio.to_thread(self._load, lease.task_id)
         if isinstance(plan, StageOutcome):
             return plan
-        outcomes = await self.runner.run_all(
-            plan.gates, plan.workspace, plan.commit, plan.base, scope=plan.task_id
-        )
+        try:
+            outcomes = await self.runner.run_all(
+                plan.gates, plan.workspace, plan.commit, plan.base, scope=plan.task_id
+            )
+        finally:
+            # Gates may write (caches, formatters, build output). Put the worktree back
+            # to the gated commit so their by-products never reach the review or the
+            # next attempt's commit. Ignored files (the project's own caches) stay.
+            await asyncio.to_thread(_restore, plan.workspace, plan.commit)
         await asyncio.to_thread(self._record, plan, outcomes)
         if all(o.passed for o in outcomes):
             return StageOutcome.ok(
@@ -157,6 +163,11 @@ class GatingStage:
                 project_id=plan.project_id,
             )
             s.commit()
+
+
+def _restore(workspace: Path, commit: str) -> None:
+    run_git(workspace, "reset", "-q", "--hard", commit)
+    run_git(workspace, "clean", "-q", "-fd")
 
 
 # --- REVIEW -------------------------------------------------------------------------

@@ -154,3 +154,32 @@ def test_deliver_refuses_when_target_moved(
     run_git(repo, *GIT_ID, "commit", "-q", "-m", "hotfix on main")
     with pytest.raises(IntegrationError, match="has moved"):
         integ.deliver(repo, "demo", "m1", INTEG, "main")
+
+
+def test_commit_leaves_out_new_cache_files_but_keeps_tracked_ones(
+    setup: tuple[Path, IntegrationManager, WorktreeManager],
+) -> None:
+    repo, _integration, worktrees = setup
+    wt = worktrees.ensure(repo, "demo", "t-cache", "caches", "main")
+    files = {
+        "app.py": "A = 2\n",
+        "pkg/__pycache__/app.cpython-312.pyc": "b",
+        "web/node_modules/left-pad/index.js": "x",
+        "lib/old.pyc": "b",
+        "docs/.DS_Store": "b",
+        "src/node_modules_notes.md": "kept: not a cache directory\n",
+    }
+    for rel, content in files.items():
+        (wt.path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (wt.path / rel).write_text(content, encoding="utf-8")
+    head = worktrees.commit_all(wt.path, "work")
+    assert worktrees.changed_files(wt.path, wt.base_commit) == [
+        "app.py",
+        "src/node_modules_notes.md",
+    ]
+    # A cache file the repository already tracks is the project's choice: it is committed.
+    run_git(wt.path, *GIT_ID, "add", "-f", "lib/old.pyc")
+    run_git(wt.path, *GIT_ID, "commit", "-q", "-m", "track it")
+    (wt.path / "lib" / "old.pyc").write_text("c", encoding="utf-8")
+    assert worktrees.commit_all(wt.path, "again") != head
+    assert run_git(wt.path, "status", "--porcelain", "--untracked-files=no").stdout == ""

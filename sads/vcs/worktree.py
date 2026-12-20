@@ -3,7 +3,9 @@
 * Each task works on its own branch ``sads/<task-id8>-<slug>``, created from the
   mission's integration branch or the project's default branch.
 * SADS commits whatever the agent left uncommitted, under a SADS identity, so every
-  change is attributable and diffable.
+  change is attributable and diffable. New files that are only build or tool caches
+  (``__pycache__``, ``node_modules`` ...) are left out even when the repository does not
+  ignore them: running the tests must not turn their by-products into the change.
 * Removal retries because Windows keeps files locked briefly after a process exits.
 """
 
@@ -19,6 +21,33 @@ from pathlib import Path
 
 from sads.core.errors import SADSError
 from sads.vcs.git import GitError, run_git
+
+CACHE_DIRS = frozenset(
+    {
+        "__pycache__",
+        ".pytest_cache",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".tox",
+        ".nox",
+        ".venv",
+        "node_modules",
+        ".gradle",
+    }
+)
+CACHE_SUFFIXES = (".pyc", ".pyo")
+CACHE_NAMES = frozenset({".DS_Store", "Thumbs.db"})
+
+
+def is_cache_path(rel: str) -> bool:
+    """A path that only a build or tool cache produces, never a deliberate change."""
+    parts = rel.replace("\\", "/").split("/")
+    return (
+        any(part in CACHE_DIRS for part in parts[:-1])
+        or parts[-1] in CACHE_NAMES
+        or parts[-1].endswith(CACHE_SUFFIXES)
+    )
+
 
 SADS_IDENTITY = [
     "-c",
@@ -99,6 +128,10 @@ class WorktreeManager:
     def commit_all(self, path: Path, message: str) -> str:
         """Commit every change in the worktree. Returns the resulting HEAD."""
         run_git(path, "add", "-A")
+        added = run_git(path, "diff", "--cached", "--name-only", "--diff-filter=A", "-z").stdout
+        caches = [rel for rel in added.split("\0") if rel and is_cache_path(rel)]
+        for start in range(0, len(caches), 200):
+            run_git(path, "reset", "-q", "--", *caches[start : start + 200])
         staged = run_git(path, "diff", "--cached", "--quiet", check=False)
         merging = run_git(path, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False)
         if staged.returncode == 1 or merging.returncode == 0:

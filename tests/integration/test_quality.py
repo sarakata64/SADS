@@ -378,3 +378,50 @@ async def test_refused_destructive_command_becomes_an_approval(
     assert engine.check_command("git reset --hard HEAD").allowed
     assert not engine.check_command("git reset --hard HEAD~3").allowed  # exact match only
     assert not engine.check_command("git push").allowed
+
+
+async def test_gate_and_cache_by_products_never_reach_review_or_commit(
+    settings: Settings, session_factory: sessionmaker[Session], session: Session, repo: Path
+) -> None:
+    # The gate rewrites a tracked file and leaves files behind, as test runners, builds
+    # and formatters do; the agent leaves a bytecode cache next to its change.
+    messy = (
+        "import pathlib; pathlib.Path('README.md').write_text('rewritten'); "
+        "pathlib.Path('out').mkdir(exist_ok=True); pathlib.Path('out/report.txt').write_text('x')"
+    )
+    config = ProjectConfig(name="messy", gates={"unit": GateSpec(command=["python", "-c", messy])})
+    project = Project(name="messy", repo_path=str(repo), config=config.model_dump(mode="json"))
+    session.add(project)
+    session.commit()
+    mission = create_mission(session, project, "Change V")
+    (task,) = attach_plan(
+        session,
+        mission,
+        TaskPlan.model_validate(
+            {"tasks": [{"key": "t1", "role": "backend-engineer", "title": "Set V to 2"}]}
+        ),
+        config,
+    )
+    approve_plan(session, mission, actor="user:owner")
+    session.commit()
+    author: list[Turn] = [
+        (
+            "tools",
+            [
+                ("write_file", {"path": "src/app.py", "content": "V = 2\n"}),
+                ("write_file", {"path": "src/__pycache__/app.cpython-312.pyc", "content": "b"}),
+            ],
+        ),
+        ("tools", [("finish", {"summary": "done"})]),
+    ]
+    prompts = Prompts(author=lambda _p, _n: author, reviewer=lambda _n: review(APPROVE))
+    svc = make_services(settings, session_factory, ConversationLLM(prompts.pick), two_providers())
+    await run_pipeline(svc)
+
+    with session_factory() as s:
+        done = s.get_one(Task, task.id)
+        assert done.state is S.DONE, done.last_error
+        base, head = done.base_commit or "", done.head_commit or ""
+    assert len(prompts.review_prompts) == 1  # the review was not discarded
+    changed = run_git(repo, "diff", "--name-only", f"{base}..{head}").stdout.split()
+    assert changed == ["src/app.py"]

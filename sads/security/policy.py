@@ -96,6 +96,8 @@ CLAUDE_TOOLS: dict[str, str] = {
     "WebFetch": WEB,
     "WebSearch": WEB,
     "TodoWrite": META,
+    # Returns the final answer when SADS asks for --json-schema; no side effect.
+    "StructuredOutput": META,
     "Task": META,
     "Agent": META,
 }

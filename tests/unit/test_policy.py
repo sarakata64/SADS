@@ -187,6 +187,9 @@ def test_claude_tool_mapping(tmp_path: Path) -> None:
     assert not pe.evaluate_claude("mcp__server__tool", {}).allowed
     assert not pe.evaluate_claude("SomeFutureTool", {}).allowed
     assert pe.evaluate_claude("TodoWrite", {}).allowed
+    # The planner and the reviewer (read-only roles) answer through it.
+    planner = engine(ws, tools=["read"])
+    assert planner.evaluate_claude("StructuredOutput", {"verdict": "approve"}).allowed
     assert not pe.evaluate_claude("Write", {}).allowed  # no target
 
 

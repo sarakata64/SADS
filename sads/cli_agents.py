@@ -191,6 +191,9 @@ def plan_auto(mission_id: str) -> None:
 
 def run_scheduler(
     max_concurrency: Annotated[int, typer.Option(min=1, max=16)] = 2,
+    retry_base_seconds: Annotated[
+        float, typer.Option(min=0, max=3600, help="First retry delay; doubles per attempt.")
+    ] = 30.0,
 ) -> None:
     """Run the scheduler (agents, gates, review, integration) until Ctrl+C."""
     from sads.core.enums import TaskState
@@ -218,7 +221,7 @@ def run_scheduler(
             TaskState.REVIEW: ReviewStage(services),
             TaskState.INTEGRATING: IntegrationStage(services),
         },
-        SchedulerConfig(max_concurrency=max_concurrency),
+        SchedulerConfig(max_concurrency=max_concurrency, retry_base_seconds=retry_base_seconds),
     )
 
     async def main() -> None:
