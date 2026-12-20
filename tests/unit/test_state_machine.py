@@ -265,8 +265,9 @@ def test_unflushed_task_cannot_move(project: Project) -> None:
         transition(None, task, S.READY, actor="sads")  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize("end_read_txn", [True, False], ids=["stale-version", "stale-snapshot"])
 def test_concurrent_modification_detected(
-    session_factory: sessionmaker[Session], project: Project
+    session_factory: sessionmaker[Session], project: Project, end_read_txn: bool
 ) -> None:
     with session_factory() as setup:
         task_id = make_task(setup, project, state=S.READY).id
@@ -276,6 +277,8 @@ def test_concurrent_modification_detected(
     try:
         a = first.get_one(Task, task_id)
         b = second.get_one(Task, task_id)
+        if end_read_txn:
+            second.commit()  # b keeps its stale version number; detected by version check
         transition(first, a, S.RUNNING, actor="worker-a")
         first.commit()
         with pytest.raises(ConcurrentModificationError):

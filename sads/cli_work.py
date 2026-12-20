@@ -1,0 +1,227 @@
+"""CLI commands for projects, missions and tasks. They call the same services as the API."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Annotated, Any
+
+import typer
+import yaml
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from sads import services
+from sads.core.enums import TaskState
+from sads.core.errors import SADSError
+from sads.core.settings import Settings
+from sads.db.models import Mission, Project
+from sads.db.session import create_db_engine, create_session_factory, write_session
+from sads.orchestrator.missions import mission_tasks, summarize
+from sads.projects.config import dump_project_config
+from sads.projects.registry import get_project
+
+project_app = typer.Typer(help="Register and inspect projects.", no_args_is_help=True)
+mission_app = typer.Typer(help="Create, plan, approve and cancel missions.", no_args_is_help=True)
+task_app = typer.Typer(help="Inspect and steer tasks.", no_args_is_help=True)
+
+
+@contextmanager
+def _db(write: bool = False) -> Iterator[tuple[Session, Settings]]:
+    settings = Settings()
+    engine = create_db_engine(settings.effective_database_url)
+    factory = create_session_factory(engine)
+    session = write_session(factory) if write else factory()
+    try:
+        yield session, settings
+    except SADSError as exc:
+        session.rollback()
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def _load(path: Path) -> dict[str, Any]:
+    text = path.read_text(encoding="utf-8")
+    data = json.loads(text) if path.suffix == ".json" else yaml.safe_load(text)
+    if not isinstance(data, dict):
+        raise typer.BadParameter(f"{path} must contain an object")
+    return data
+
+
+# --- projects --------------------------------------------------------------------------
+
+
+@project_app.command("scan")
+def project_scan(path: Path) -> None:
+    """Analyse a repository (read-only) and print the proposed configuration."""
+    report = services.scan(str(path))
+    typer.echo(f"path:     {report.path}")
+    typer.echo(
+        f"git:      {'yes' if report.is_git_repo else 'no'}  branch: {report.current_branch}"
+    )
+    typer.echo(
+        f"files:    {report.file_count}{'+' if report.truncated else ''}  dirty: {report.dirty}"
+    )
+    typer.echo(f"stacks:   {', '.join(s.stack for s in report.stacks) or '-'}")
+    for warning in report.warnings:
+        typer.echo(f"warning:  {warning}")
+    typer.echo("\nproposed .sads/project.yaml:\n")
+    typer.echo(dump_project_config(report.proposed_config))
+
+
+@project_app.command("add")
+def project_add(
+    path: Path,
+    config_file: Annotated[
+        Path | None, typer.Option("--config", help="Reviewed project.yaml to use.")
+    ] = None,
+    write_config: Annotated[
+        bool, typer.Option(help="Write the reviewed config into the repository.")
+    ] = False,
+    accept_proposal: Annotated[
+        bool, typer.Option(help="Use the scan proposal as is (it is shown first).")
+    ] = False,
+) -> None:
+    """Register a repository as a SADS project."""
+    config: dict[str, Any] | None = None
+    if config_file is not None:
+        config = _load(config_file)
+    elif accept_proposal:
+        report = services.scan(str(path))
+        typer.echo(dump_project_config(report.proposed_config))
+        config = report.proposed_config.model_dump(mode="json")
+    with _db(write=True) as (session, settings):
+        project = services.add_project(
+            session, settings, str(path), config=config, write_config=write_config
+        )
+        session.commit()
+        typer.echo(f"registered project '{project.name}' ({project.id})")
+
+
+@project_app.command("list")
+def project_list() -> None:
+    with _db() as (session, _):
+        for p in session.scalars(select(Project).order_by(Project.name)):
+            status, level = p.status.value, p.classification.value
+            typer.echo(f"{p.id}  {p.name:<24} {status:<9} {level:<13} {p.repo_path}")
+
+
+@project_app.command("show")
+def project_show(ref: str) -> None:
+    with _db() as (session, _):
+        p = get_project(session, ref)
+        typer.echo(yaml.safe_dump({"id": p.id, "path": p.repo_path, **p.config}, sort_keys=False))
+
+
+# --- missions --------------------------------------------------------------------------
+
+
+@mission_app.command("create")
+def mission_create(project: str, goal: str) -> None:
+    with _db(write=True) as (session, _):
+        mission = services.create_mission(session, project, goal)
+        session.commit()
+        typer.echo(mission.id)
+
+
+@mission_app.command("plan")
+def mission_plan(mission_id: str, plan_file: Path) -> None:
+    """Attach a task plan (YAML or JSON) to a mission."""
+    with _db(write=True) as (session, _):
+        tasks = services.attach_plan(session, mission_id, _load(plan_file))
+        session.commit()
+        for task in tasks:
+            typer.echo(f"{task.id}  {task.plan_key:<20} {task.role:<20} {task.title}")
+        typer.echo("plan attached; approve it with: sads mission approve " + mission_id)
+
+
+@mission_app.command("approve")
+def mission_approve(mission_id: str, reason: str = "") -> None:
+    with _db(write=True) as (session, settings):
+        services.approve_plan(session, settings, mission_id, reason)
+        session.commit()
+        typer.echo("approved")
+
+
+@mission_app.command("cancel")
+def mission_cancel(mission_id: str, reason: str = "") -> None:
+    with _db(write=True) as (session, settings):
+        count = services.cancel_mission(session, settings, mission_id, reason)
+        session.commit()
+        typer.echo(f"cancelled ({count} open tasks)")
+
+
+@mission_app.command("list")
+def mission_list(project: str | None = None) -> None:
+    with _db() as (session, _):
+        stmt = select(Mission).order_by(Mission.created_at.desc())
+        if project:
+            stmt = stmt.where(Mission.project_id == get_project(session, project).id)
+        for m in session.scalars(stmt):
+            typer.echo(f"{m.id}  {m.status.value:<24} {m.goal[:70]}")
+
+
+@mission_app.command("show")
+def mission_show(mission_id: str) -> None:
+    with _db() as (session, _):
+        mission = services.get_mission(session, mission_id)
+        typer.echo(json.dumps(summarize(session, mission)))
+        for t in mission_tasks(session, mission):
+            typer.echo(f"{t.id}  {t.state.value:<17} {t.role:<20} {t.title}")
+
+
+# --- tasks -----------------------------------------------------------------------------
+
+
+@task_app.command("list")
+def task_list(
+    project: str | None = None, mission: str | None = None, state: TaskState | None = None
+) -> None:
+    with _db() as (session, _):
+        project_id = get_project(session, project).id if project else None
+        for t in services.list_tasks(
+            session, project_id=project_id, mission_id=mission, state=state
+        ):
+            typer.echo(
+                f"{t.id}  {t.state.value:<17} a{t.attempt}/{t.max_attempts} {t.role:<20} {t.title}"
+            )
+
+
+@task_app.command("show")
+def task_show(task_id: str) -> None:
+    with _db() as (session, _):
+        t = services.get_task(session, task_id)
+        info = {
+            "id": t.id,
+            "state": t.state.value,
+            "role": t.role,
+            "title": t.title,
+            "attempt": f"{t.attempt}/{t.max_attempts}",
+            "depends_on": services.task_dependencies(session, task_id),
+            "required_gates": t.required_gates,
+            "branch": t.branch,
+            "head_commit": t.head_commit,
+            "last_error": t.last_error,
+        }
+        typer.echo(yaml.safe_dump(info, sort_keys=False, allow_unicode=True))
+
+
+@task_app.command("cancel")
+def task_cancel(task_id: str, reason: str = "") -> None:
+    with _db(write=True) as (session, settings):
+        services.cancel_task(session, settings, task_id, reason)
+        session.commit()
+        typer.echo("cancelled")
+
+
+@task_app.command("requeue")
+def task_requeue(task_id: str, reason: str = "") -> None:
+    with _db(write=True) as (session, settings):
+        services.requeue_task(session, settings, task_id, reason)
+        session.commit()
+        typer.echo("requeued")

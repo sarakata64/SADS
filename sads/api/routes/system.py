@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import shutil
+from typing import Annotated
+
+from fastapi import APIRouter, Query
+from sqlalchemy import select, text
+
+from sads import __version__
+from sads.api.deps import AppContext, Ctx, ReadSession
+from sads.api.schemas import Check, EventOut, HealthOut
+from sads.core.settings import Settings
+from sads.db.migrate import current_revision, head_revision
+from sads.db.models import Event
+
+router = APIRouter(tags=["system"])
+
+
+@router.get("/health", response_model=HealthOut)
+def health(ctx: Ctx) -> HealthOut:
+    checks = {
+        "database": _check_database(ctx),
+        "schema": _check_schema(ctx),
+        "disk": _check_disk(ctx.settings),
+    }
+    for name, probe in ctx.services.get("health_probes", {}).items():
+        ok, detail = probe()
+        checks[name] = Check(ok=ok, detail=detail)
+    overall = "ok" if all(c.ok for c in checks.values()) else "degraded"
+    return HealthOut(status=overall, version=__version__, checks=checks)
+
+
+@router.get("/events", response_model=list[EventOut])
+def list_events(
+    session: ReadSession,
+    after: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+    project_id: str | None = None,
+    topic: str | None = None,
+) -> list[EventOut]:
+    stmt = select(Event).where(Event.seq > after).order_by(Event.seq).limit(limit)
+    if project_id is not None:
+        stmt = stmt.where(Event.project_id == project_id)
+    if topic is not None:
+        stmt = stmt.where(Event.topic == topic)
+    return [EventOut.model_validate(e) for e in session.scalars(stmt)]
+
+
+def _check_database(ctx: AppContext) -> Check:
+    try:
+        with ctx.engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except Exception as exc:  # health must report, never raise
+        return Check(ok=False, detail=f"{type(exc).__name__}: {exc}")
+    return Check(ok=True, detail="reachable")
+
+
+def _check_schema(ctx: AppContext) -> Check:
+    try:
+        current = current_revision(ctx.engine)
+        head = head_revision(ctx.settings.effective_database_url)
+    except Exception as exc:
+        return Check(ok=False, detail=f"{type(exc).__name__}: {exc}")
+    if current != head:
+        return Check(
+            ok=False, detail=f"schema at {current}, expected {head}; run 'sads db upgrade'"
+        )
+    return Check(ok=True, detail=f"at {current}")
+
+
+def _check_disk(settings: Settings) -> Check:
+    try:
+        free = shutil.disk_usage(settings.home).free
+    except OSError as exc:
+        return Check(ok=False, detail=str(exc))
+    return Check(ok=free >= settings.min_free_disk_bytes, detail=f"{free // 1_000_000} MB free")

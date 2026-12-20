@@ -36,12 +36,23 @@ class Settings(BaseSettings):
     api_port: int = Field(default=8765, ge=1, le=65535)
     api_token: str | None = None
     max_concurrency: int = Field(default=2, ge=1, le=64)
+    # Single-user installation: the API token holder acts as this human.
+    owner_name: str = Field(default="owner", pattern=r"^[A-Za-z0-9._-]{1,64}$")
     min_free_disk_bytes: int = 1_000_000_000
 
     @field_validator("home")
     @classmethod
     def _absolute_home(cls, value: Path) -> Path:
         return value.expanduser().resolve()
+
+    @property
+    def human_actor(self) -> str:
+        return f"user:{self.owner_name}"
+
+    @property
+    def protected_roots(self) -> list[Path]:
+        """Locations a project may never overlap: SADS data and SADS's own code."""
+        return [self.home, Path(__file__).resolve().parents[2]]
 
     # --- derived paths -------------------------------------------------------------
     @property

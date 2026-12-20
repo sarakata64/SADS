@@ -17,6 +17,17 @@ app.add_typer(db_app, name="db")
 app.add_typer(token_app, name="token")
 
 
+def _register_work_commands() -> None:
+    from sads.cli_work import mission_app, project_app, task_app
+
+    app.add_typer(project_app, name="project")
+    app.add_typer(mission_app, name="mission")
+    app.add_typer(task_app, name="task")
+
+
+_register_work_commands()
+
+
 @app.callback()
 def main() -> None:
     """SADS command group (keeps subcommands explicit even when only one exists)."""

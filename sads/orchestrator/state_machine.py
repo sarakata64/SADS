@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from sqlalchemy import exists, func, inspect, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.exc import StaleDataError
 
@@ -91,6 +92,14 @@ def transition(
         # The session is now unusable until the caller rolls it back.
         raise ConcurrentModificationError(
             f"task {task_id} was modified concurrently; roll back, reload and retry"
+        ) from exc
+    except OperationalError as exc:
+        # SQLite: a read transaction whose snapshot predates another writer's commit cannot
+        # be upgraded to a write (SQLITE_BUSY_SNAPSHOT surfaces as "database is locked").
+        if "locked" not in str(exc.orig).lower():
+            raise
+        raise ConcurrentModificationError(
+            f"task {task_id}: database busy or snapshot stale; roll back, reload and retry"
         ) from exc
 
 

@@ -25,4 +25,5 @@ uv run mypy             # type check (strict)
 
 - Python 3.12, type hints everywhere, `mypy --strict` clean.
 - Each task state change goes through `sads.orchestrator.state_machine`. Never update `Task.state` directly.
+- Any session that reads rows and then writes must be opened with `sads.db.session.write_session`, which starts `BEGIN IMMEDIATE`. On SQLite, a deferred transaction whose snapshot predates another writer's commit cannot write at all ("database is locked").
 - Every phase ends with a report in `docs/phase-reports/phase-N.md`. It holds the actual test output, including failures.

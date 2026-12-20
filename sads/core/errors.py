@@ -9,6 +9,10 @@ class ConfigurationError(SADSError):
     """Invalid or missing configuration."""
 
 
+class NotFoundError(SADSError):
+    """A referenced object does not exist."""
+
+
 class IllegalTransitionError(SADSError):
     """A task state change that the state machine does not allow."""
 

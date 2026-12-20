@@ -37,6 +37,38 @@ def test_migrations_are_reversible(engine: Engine, settings: Settings) -> None:
     assert current_revision(engine) == head_revision(url)
 
 
+def test_upgrade_preserves_existing_rows(settings: Settings) -> None:
+    """Each migration must apply to a database that already holds data."""
+    from sqlalchemy import create_engine
+
+    url = settings.effective_database_url
+    upgrade(url, "0001")
+    raw = create_engine(url)
+    with raw.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO projects (id, name, repo_path, default_branch, protected_branches,"
+                " classification, budget, status, created_at, updated_at) VALUES"
+                " ('p1','legacy','/r','main','[]','internal','{}','active','2026-01-01','2026-01-01')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO tasks (id, project_id, role, title, spec, acceptance_criteria, kind,"
+                " priority, state, attempt, max_attempts, timeout_s, required_capabilities,"
+                " required_gates, version, created_at, updated_at) VALUES ('t1','p1','backend',"
+                " 'old','','[]','code',100,'pending',0,3,3600,'[]','[]',1,'2026-01-01','2026-01-01')"
+            )
+        )
+    raw.dispose()
+    upgrade(url)
+    raw = create_engine(url)
+    with raw.connect() as conn:
+        assert conn.execute(text("SELECT config, config_sha FROM projects")).one() == ("{}", "")
+        assert conn.execute(text("SELECT last_error, handoff FROM tasks")).one() == ("", "")
+    raw.dispose()
+
+
 def test_sqlite_pragmas(engine: Engine) -> None:
     with engine.connect() as conn:
         assert conn.execute(text("PRAGMA journal_mode")).scalar() == "wal"

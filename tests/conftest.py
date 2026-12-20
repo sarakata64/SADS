@@ -61,6 +61,24 @@ def project(session: Session) -> Project:
     return p
 
 
+GIT_ID = ["-c", "user.name=SADS Test", "-c", "user.email=test@example.invalid"]
+
+
+def make_git_repo(path: Path, files: dict[str, str] | None = None) -> Path:
+    """A real git repository with one commit on ``main``."""
+    from sads.vcs.git import run_git
+
+    path.mkdir(parents=True, exist_ok=True)
+    run_git(path, "init", "-q", "-b", "main")
+    for rel, content in (files or {"README.md": "# test\n"}).items():
+        target = path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    run_git(path, "add", "-A")
+    run_git(path, *GIT_ID, "commit", "-q", "-m", "initial")
+    return path.resolve()
+
+
 def make_task(session: Session, project: Project, **overrides: Any) -> Task:
     fields: dict[str, Any] = {"project_id": project.id, "role": "backend", "title": "t"}
     fields.update(overrides)

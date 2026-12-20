@@ -86,6 +86,9 @@ class Project(TimestampMixin, Base):
     status: Mapped[ProjectStatus] = mapped_column(
         _enum(ProjectStatus), default=ProjectStatus.ACTIVE
     )
+    # Snapshot of the validated .sads/project.yaml and its fingerprint.
+    config: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    config_sha: Mapped[str] = mapped_column(String(64), default="")
 
 
 class Mission(TimestampMixin, Base):
@@ -97,6 +100,8 @@ class Mission(TimestampMixin, Base):
     status: Mapped[MissionStatus] = mapped_column(_enum(MissionStatus), default=MissionStatus.DRAFT)
     provider_override: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     budget: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    plan: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    integration_branch: Mapped[str | None] = mapped_column(String(300), default=None)
 
 
 class Task(TimestampMixin, Base):
@@ -125,8 +130,13 @@ class Task(TimestampMixin, Base):
     branch: Mapped[str | None] = mapped_column(String(300), default=None)
     worktree_path: Mapped[str | None] = mapped_column(Text, default=None)
     head_commit: Mapped[str | None] = mapped_column(String(64), default=None)
-    lease_owner: Mapped[str | None] = mapped_column(String(100), default=None)
+    lease_owner: Mapped[str | None] = mapped_column(String(200), default=None)
     lease_expires_at: Mapped[datetime | None] = mapped_column(default=None)
+    plan_key: Mapped[str | None] = mapped_column(String(64), default=None)
+    retry_at: Mapped[datetime | None] = mapped_column(default=None)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    handoff: Mapped[str] = mapped_column(Text, default="")  # summary left for dependents
+    provider_override: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
 
     __mapper_args__ = {"version_id_col": version}  # noqa: RUF012
