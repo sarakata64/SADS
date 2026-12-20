@@ -8,7 +8,7 @@ This page lists **every setting of SADS** in one place: what it does, its defaul
 |---|---|---|---|---|
 | 1 | Installation | Environment variables `SADS_*` (or a `.env` file) | One process | At the next start of the process |
 | 2 | Models | `<SADS_HOME>/config/providers.yaml` | This machine | API and one-off commands: next use. `sads run`: at its next start |
-| 3 | Project | `.sads/project.yaml` in the project repository | One project | After a reload: `POST /api/v1/projects/<name>/reload` (no restart) |
+| 3 | Project | `.sads/project.yaml` in the project repository | One project | After a reload: **Reload** on the Projects page, or `POST /api/v1/projects/<name>/reload` (no restart) |
 | 4 | Mission plan | Proposed by `plan-auto`, or your own YAML/JSON (`sads mission plan`) | One mission | Fixed once the plan is approved |
 | 5 | Roles | `agents/<role>.md` in the SADS checkout | All projects | At the next start of `sads run` and `sads serve` |
 | 6 | Skills | `skills/<skill>/SKILL.md` in the SADS checkout | All roles that list them | At the next start of `sads run` and `sads serve` |
@@ -47,6 +47,9 @@ Every setting below is read from an environment variable prefixed `SADS_`. A `.e
 | `transcripts/` | Agent conversations |
 | `worktrees/` | One git worktree per active task |
 | `backups/` | Default location of `sads backup create` |
+| `login-codes/` | Hashes of the one-time sign-in codes of `sads up` and `sads open` (owner-only, never backed up). Expired codes are purged |
+| `up.pid` | The processes `sads up` started, so that `sads down` stops those and nothing else |
+| `logs/up.log` | Output of `sads up` when it runs at logon (`sads service install`) |
 
 ---
 
@@ -299,6 +302,12 @@ Every command has `--help`.
 | Scheduler lease | 60 s, renewed every 20 s; a scheduler is reported down after 60 s without a heartbeat |
 | Pause of a rate-limited provider (circuit breaker) | Automatic, then the provider is tried again |
 | Knowledge in a prompt | 3 entries, 6000 characters |
+| Sign-in link (`sads up`, `sads open`) | Valid 60 s, usable once |
+| Result preview link | Valid 15 minutes, for one commit; files up to 10 MB; scripts never run |
+| `sads up` | Waits up to 180 s for the API to answer |
+| `sads down`, Ctrl+C on `sads up` | 30 s for the scheduler to finish its current step, then the processes are terminated |
+| `sads doctor` | Warns at 80 % of a daily budget, fails at 100 %; reports an active task unchanged for 2 hours |
+| Start at logon on Windows | The scheduled task's command is at most 261 characters: a very long `SADS_HOME` path is refused |
 
 ---
 
@@ -307,7 +316,7 @@ Every command has `--help`.
 | Setting | Where |
 |---|---|
 | Token | Asked at sign-in, unless you open the dashboard with `sads up` or `sads open` (one-time link). Kept in the browser tab's session storage, and forgotten when the tab closes |
-| Language | EN/FR switch in the header. It is remembered in the browser; the default follows the browser's language |
+| Language | English/Français list at the bottom of the side menu. It is remembered in the browser; the default follows the browser's language |
 | Address | Set by `sads serve` (section 1) |
 | Notifications | Settings page: desktop notifications (plans to review, approvals, blocked tasks, finished missions) while the tab is in the background. Remembered in the browser; the browser asks for permission once |
 
