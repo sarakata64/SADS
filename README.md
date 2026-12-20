@@ -49,6 +49,7 @@ npm run test:e2e       # end-to-end tests against a real, throwaway SADS backend
 
 ## Documentation
 
+- **En français :** [documentation en français](docs/fr/README.md), avec un [tutoriel pas à pas](docs/fr/tutoriel-site-vitrine.md) et le [guide d'utilisation](docs/fr/guide-utilisateur.md)
 - [Installation](docs/installation.md)
 - [User guide](docs/user-guide.md)
 - [Configuration reference](docs/configuration.md): every setting in one page

@@ -1,0 +1,168 @@
+# Guide d'utilisation de SADS
+
+SADS transforme un objectif (« ajouter l'export CSV à la page des rapports ») en un plan de tâches. Des agents d'IA réalisent ces tâches, chacune dans son propre worktree Git. Chaque résultat est vérifié par vos gates de qualité et par une revue indépendante. Votre branche principale ne change qu'après votre approbation.
+
+Ce guide suppose que SADS est installé ([Installation](../installation.md), en anglais), que SADS tourne (`sads up`) et qu'au moins un fournisseur est déclaré et testé. Pour un premier projet complet, suivez le [tutoriel du site vitrine](tutoriel-site-vitrine.md). Version anglaise de ce guide : [User guide](../user-guide.md).
+
+Tout ce qui suit se fait depuis le tableau de bord (<http://127.0.0.1:8765>), la CLI ou l'[API HTTP](../api.md). Les trois agissent sur les mêmes données. Sur le tableau de bord, la page **Démarrer** guide une première mission : elle vérifie qu'un fournisseur et le planificateur sont prêts, vous fait choisir un projet et transforme votre objectif en plan proposé.
+
+## Notions
+
+| Terme | Sens |
+|---|---|
+| **Projet** | Un dépôt Git enregistré dans SADS. Sa configuration est dans `.sads/project.yaml` |
+| **Mission** | Un objectif pour un projet. Elle est planifiée en tâches, exécutée, vérifiée, puis livrée |
+| **Tâche** | Une unité de travail pour un rôle, par exemple « Ajouter la route d'export » pour `backend-engineer`. Elle peut dépendre d'autres tâches |
+| **Rôle** | L'une des 20 définitions d'agent de `agents/` : ce que fait l'agent, les outils qu'il peut utiliser, où il peut écrire |
+| **Exécution** (run) | Une session d'agent sur une tâche (ou une session de planification ou de revue). Une tâche peut demander plusieurs exécutions |
+| **Gate** | Une commande de `project.yaml` (tests, linter, vérificateur de types, build) qui doit passer sur le commit de l'agent |
+| **Approbation** | Une décision que seul un humain peut prendre : plan, livraison, commande destructive, partage d'une leçon |
+
+## 1. Configurer un projet
+
+Pour un nouveau projet, partez d'un modèle : `sads project init <chemin> --template static-web` (`sads project templates` liste les modèles), ou la page **Projets** du tableau de bord.
+
+Pour un dépôt existant, `sads project scan <chemin>` l'examine sans le modifier : il détecte les technologies et propose une configuration. `sads project add <chemin>` enregistre le dépôt :
+- avec `--accept-proposal`, SADS utilise la configuration proposée telle quelle ;
+- avec `--config fichier.yaml`, il utilise la configuration que vous avez relue ;
+- sans option, il utilise le `.sads/project.yaml` déjà commité dans le dépôt.
+
+```yaml
+version: 1
+name: shop
+description: Online shop backend
+classification: internal        # public | internal | confidential | local-only
+default_branch: main
+protected_branches: [main]
+gates:
+  unit:
+    command: [uv, run, pytest, -q]
+    timeout_s: 900
+  lint:
+    command: [uv, run, ruff, check, .]
+  types:
+    command: [uv, run, mypy]
+    mandatory: true             # par défaut : chaque tâche doit la passer
+  e2e:
+    command: [npm, run, test:e2e]
+    docker_image: node:22       # exécutée dans un conteneur
+    network: false              # conteneur sans réseau (par défaut)
+write_scopes:                   # facultatif : limite où un rôle peut écrire
+  frontend-engineer: ["web/**"]
+allowed_providers: [claude, local-llama]   # facultatif
+max_parallel_tasks: 2
+instructions: |
+  Use the repository's existing patterns. Money is in integer cents.
+```
+
+- **Les gates sont le contrat.** Une tâche n'est finie que si toutes les gates obligatoires passent sur son commit exact. Une gate dont l'outil est absent est `skipped` : elle ne compte jamais comme réussie. SADS passe aussi chaque modification à son détecteur de secrets intégré.
+- **La classification limite les fournisseurs.** Un projet `confidential` n'utilise que des fournisseurs `self_hosted` ou `local`, un projet `local-only` seulement des `local`.
+- **Les modifications prennent effet au rechargement.** Après avoir modifié `project.yaml`, commitez-le puis cliquez sur **Recharger** sur la ligne du projet (page **Projets**), ou relancez `sads project add`.
+
+Toutes les clés sont décrites dans la [référence de configuration](../configuration.md) (en anglais).
+
+## 2. Créer et planifier une mission
+
+```powershell
+sads mission create shop "Ajouter l'export CSV au rapport mensuel des ventes, avec des tests"
+sads mission plan-auto <id-mission>
+```
+
+`plan-auto` lance le rôle Project Manager en lecture seule. Il propose les tâches, leurs rôles, leurs critères d'acceptation et leurs dépendances. Vous pouvez aussi écrire le plan vous-même (`sads mission plan <id> plan.yaml`), dans le format affiché par `sads mission show <id>`.
+
+Relisez le plan. Sur le tableau de bord, vous pouvez le modifier avant de l'approuver : titre, consignes, rôle, type ou prérequis d'une tâche, suppression ou ajout d'une tâche. Le plan modifié est vérifié comme tout plan. Puis approuvez-le :
+
+```powershell
+sads mission approve <id-mission>
+```
+
+Rien ne s'exécute avant cette approbation.
+
+## 3. Pendant l'exécution
+
+Pour chaque tâche dont les prérequis sont terminés, le planificateur suit ces étapes :
+
+1. **Attribution.** Le routeur choisit un fournisseur et un modèle qui respectent les besoins du rôle, la classification du projet et les budgets. SADS prépare le worktree et la branche de la tâche (`sads/<tâche>-<slug>`), puis lance l'agent. Chaque appel d'outil passe par la politique de SADS : l'agent ne peut ni écrire hors de son périmètre, ni pousser, ni modifier la configuration Git, ni lire de secrets, ni sortir de son worktree.
+2. **Commit.** SADS commite ce que l'agent a modifié et compare chaque chemin modifié au périmètre d'écriture du rôle.
+3. **Gates.** SADS lance les gates du projet sur ce commit et garde leurs journaux comme preuves.
+4. **Revue.** Un agent `code-reviewer` relit le diff en lecture seule, sur un autre modèle quand il en existe un. Une remarque bloquante fait échouer la tentative.
+5. **Intégration.** La branche de la tâche est fusionnée dans la branche d'intégration de la mission (`sads/integration/...`). Les conflits sont confiés à un agent, puis le résultat repasse les gates.
+
+**Quand une tentative échoue** (gate, remarque bloquante, écriture hors périmètre), la tâche est relancée, avec les preuves de l'échec dans le prompt suivant. Après sa dernière tentative, elle passe à `needs_human` : lisez sa dernière erreur, puis relancez-la (**Remettre en file**, ou `sads task requeue <id>`) ou annulez-la.
+
+**Si le planificateur s'arrête ou plante,** redémarrez-le. Les tâches interrompues sont reprises, et les agents reprennent leur session quand c'est possible.
+
+Suivez l'avancement sur les pages Missions, Tâche et Exécutions du tableau de bord, actualisées en direct :
+- la page d'une mission montre une barre d'avancement et le plan sous forme de graphe des dépendances (un nœud par tâche, avec son état) ;
+- la page d'une tâche montre l'agent au travail en direct ;
+- la Vue d'ensemble liste tous les agents en train de travailler.
+
+Activez les notifications dans **Paramètres** pour être prévenu des plans à relire, des approbations et des tâches bloquées quand l'onglet est en arrière-plan. Depuis la CLI : `sads mission show <id>`, `sads task list --mission <id>` et `sads task show <id>`.
+
+## 4. Vérifier et livrer
+
+Quand toutes les tâches sont terminées, la mission passe à `completed`. Votre branche principale n'a pas encore changé. Sur la page de la mission, **Aperçu du résultat** ouvre les fichiers du commit d'intégration dans un nouvel onglet. Le lien est signé et valable 15 minutes, et les pages s'affichent sans exécuter leurs scripts. Vous pouvez ainsi regarder un site avant de le livrer.
+
+```powershell
+sads mission verify <id-mission>     # relance toutes les gates sur le commit d'intégration
+sads mission deliver <id-mission>    # crée une demande d'approbation pour ce commit précis
+sads approval list
+sads approval approve <id-approbation>   # ou la page Approbations, qui montre le diff
+sads mission deliver <id-mission>    # avance main jusqu'au commit approuvé
+```
+
+La livraison est refusée dans quatre cas :
+- les gates n'ont pas passé sur le commit d'intégration ;
+- l'approbation porte sur un autre commit, parce que la branche d'intégration a bougé depuis ;
+- `main` a bougé depuis le début de la mission ;
+- votre copie de travail de `main` contient des modifications non commitées.
+
+SADS ne pousse jamais. Poussez `main` vous-même quand le résultat vous convient.
+
+## 5. Approbations
+
+| Type | Créée quand |
+|---|---|
+| `merge_protected` | Une mission est livrée sur une branche protégée |
+| `destructive_command` | Un agent a besoin d'une commande que la politique n'autorise qu'avec approbation (reset dur, checkout d'une branche protégée). L'approbation vaut pour cette commande exacte, pour cette tâche |
+| `secret_access` | Une commande d'un agent cite un fichier de secrets |
+| `knowledge_promote` | Quelqu'un demande à partager une leçon d'un projet avec tous les projets |
+
+Les approbations sont listées sur le tableau de bord et par `sads approval list`. Chaque décision est inscrite dans la chaîne d'audit, avec son auteur et sa raison (`--reason`). Les agents ne peuvent jamais rien approuver.
+
+## 6. Connaissances
+
+SADS donne aux agents les connaissances utiles, tirées de trois sources :
+
+- **Connaissances du projet.** Des fichiers Markdown commités sous `.sads/knowledge/` sur la branche par défaut. Modifiez-les dans le dépôt, puis lancez `sads knowledge reindex --project <nom>`.
+- **Leçons.** Quand une tâche réussit après un échec, SADS note ce qui n'allait pas et ce qui l'a corrigé, pour ce projet seulement. Vous pouvez modifier les leçons sur la page Connaissances.
+- **Connaissances partagées.** Les fiches de `knowledge/global/`, plus les leçons partagées après approbation (`sads knowledge promote <id>`).
+
+Un projet ne voit jamais les connaissances d'un autre projet. `sads knowledge search "<mots>" --project <nom>` montre ce qu'un agent de ce projet recevrait.
+
+## 7. Surveillance et coûts
+
+| Où | Ce qu'on y voit |
+|---|---|
+| `sads metrics` ou la page Supervision | Taux de réussite et durées par rôle et par modèle, taux de réussite des gates, file d'attente, état du planificateur |
+| La page Coûts | Dépense du jour face à chaque budget quotidien (`daily_budget_usd`), dépense par jour, jetons et coûts estimés par fournisseur, modèle, projet et mission. Quand le budget d'un fournisseur est atteint, le routeur ne le choisit plus |
+| `sads doctor` | Ce qui bloque, et la commande qui le corrige |
+| `sads health`, ou `/api/v1/health` avec votre jeton | L'état de l'installation |
+| `sads audit verify` | Vérifie toute la chaîne d'audit ; code de sortie 2 si un enregistrement a été modifié |
+
+## 8. Commandes de tous les jours
+
+| Pour | Commande |
+|---|---|
+| Tout démarrer et ouvrir le tableau de bord | `sads up` (Ctrl+C arrête tout), ou `sads service install` pour démarrer à chaque ouverture de session |
+| Ouvrir le tableau de bord déjà connecté | `sads open` |
+| Trouver ce qui bloque | `sads doctor` |
+| Créer un nouveau projet | `sads project init <chemin> --template static-web` |
+| Lister projets, missions, tâches | `sads project list`, `sads mission list`, `sads task list` |
+| Annuler | `sads mission cancel <id>`, `sads task cancel <id>` |
+| Relancer une tâche bloquée | `sads task requeue <id> --reason "..."` |
+| Afficher le jeton d'API | `sads token show` |
+| Enregistrer la clé d'un fournisseur | `sads secret set <nom>`, puis `secret://<nom>` dans `providers.yaml` |
+| Sauvegarder | `sads backup create` (voir [Operations](../operations.md)) |
+
+Chaque commande a une option `--help`.
