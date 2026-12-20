@@ -69,7 +69,7 @@ export function Overview() {
           >
             {WINDOWS.map((m) => (
               <option key={m} value={m}>
-                {m < 60 ? t("overview.lastMinutes", { n: m }) : t("overview.lastHours", { n: m / 60 })}
+                {m < 60 ? t("overview.lastMinutes", { n: m }) : m === 60 ? t("overview.lastHour") : t("overview.lastHours", { n: m / 60 })}
               </option>
             ))}
           </select>

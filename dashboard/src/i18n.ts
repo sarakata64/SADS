@@ -257,6 +257,11 @@ const en = {
   "ev.approvalDecided": "Approval {status}",
   "ev.mission": "Mission {title}: {what}",
   "timeline.idle": "no agent working (folded)",
+  "ev.providerOk": "{provider}/{model} verified: it answers",
+  "ev.providerFailed": "{provider}/{model} failed its check",
+  "ev.projectRegistered": "Project {name} registered",
+  "ev.projectReloaded": "Project configuration reloaded (commit {sha})",
+  "overview.lastHour": "Last hour",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -523,6 +528,11 @@ const fr: Messages = {
   "ev.approvalDecided": "Approbation : {status}",
   "ev.mission": "Mission « {title} » : {what}",
   "timeline.idle": "aucun agent au travail (période repliée)",
+  "ev.providerOk": "{provider}/{model} vérifié : il répond",
+  "ev.providerFailed": "{provider}/{model} : la vérification a échoué",
+  "ev.projectRegistered": "Projet {name} enregistré",
+  "ev.projectReloaded": "Configuration du projet rechargée (commit {sha})",
+  "overview.lastHour": "Dernière heure",
 };
 
 export type Lang = "en" | "fr";

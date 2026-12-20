@@ -63,6 +63,15 @@ export function describeEvent(
       return { text: t("ev.lesson", { title: task }), tone: "neutral" };
     case "approval.requested":
       return { text: t("ev.approvalRequested", { kind: str(p.kind) }), tone: "attention" };
+    case "provider.verified": {
+      const ok = p.ok === true;
+      const vars = { provider: str(p.provider), model: str(p.model) };
+      return { text: t(ok ? "ev.providerOk" : "ev.providerFailed", vars), tone: ok ? "done" : "attention" };
+    }
+    case "project.registered":
+      return { text: t("ev.projectRegistered", { name: str(p.name) || str(p.project_id) }), tone: "neutral" };
+    case "project.config_changed":
+      return { text: t("ev.projectReloaded", { sha: str(p.sha).slice(0, 8) }), tone: "neutral" };
     case "approval.decided":
       return { text: t("ev.approvalDecided", { status: str(p.status) }), tone: "neutral" };
     default:
