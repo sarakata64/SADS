@@ -42,6 +42,7 @@ Missions run end to end:
 | Installation | Verified | `install.ps1` on a clean copy of the tree, with isolated uv tools and `SADS_HOME`, twice (upgrade in place keeps the token). `install.sh` in a fresh `python:3.12-slim` container. Refusal when uv is missing (phase 10) | macOS not tested. The scripts never install prerequisites |
 | Docker image | Verified | Built from the tree; runs non-root; init, serve, dashboard, project registration, mission creation, healthcheck and in-container backup (phase 10) | No Claude Code or other agent CLI in the image. Repositories mounted from Windows need `safe.directory` |
 | Backup and restore | Verified | Round trip into another home with path rewriting; consistent snapshots under concurrent writes. Refusals: tampering, zip-slip, newer schema, running scheduler, open database, existing data without `--force` (phase 10) | Only the built-in SQLite database. Keychain secrets are not backed up |
+| License | MIT | `LICENSE`, declared in `pyproject.toml` | — |
 | Documentation | Done | Installation, user guide, API, security, operations, architecture, phase reports | — |
 
 ## Measured results

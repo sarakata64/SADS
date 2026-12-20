@@ -3,6 +3,8 @@ name = "sads"
 version = "0.1.0"
 description = "Sarakata Agentic Development System - provider-independent orchestration for autonomous software development"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

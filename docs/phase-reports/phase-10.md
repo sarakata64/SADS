@@ -105,4 +105,4 @@ $ uv run pytest -m packaging tests/packaging -q
 
 - **macOS is not tested.** `install.sh` is POSIX and should work there.
 - **No signed or published release.** The image is built locally; nothing was pushed to a registry.
-- **License: none chosen yet.** The repository is public but carries no license file. The owner must choose one.
+- **License.** Chosen after this phase: MIT (`LICENSE`).

@@ -57,3 +57,7 @@ npm run test:e2e       # end-to-end tests against a real, throwaway SADS backend
 - [Operations](docs/operations.md): services, monitoring, backup and restore, upgrades, troubleshooting
 - [Readiness assessment](docs/readiness.md)
 - [Architecture](docs/architecture/ARCHITECTURE.md) and [phase reports](docs/phase-reports/)
+
+## License
+
+[MIT](LICENSE): anyone may use, modify and redistribute SADS, including commercially, provided the copyright notice is kept.
