@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import shlex
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -77,6 +78,12 @@ class ProjectConfig(BaseModel):
 
     def mandatory_gates(self) -> list[str]:
         return [name for name, gate in self.gates.items() if gate.mandatory]
+
+    def gates_in_order(self, names: Iterable[str]) -> dict[str, GateSpec]:
+        """The declared gates among ``names``, in declaration order, whatever order
+        ``names`` has: a gate may need an earlier one's output (configure, build, test)."""
+        wanted = set(names)
+        return {name: gate for name, gate in self.gates.items() if name in wanted}
 
     def fingerprint(self) -> str:
         canonical = json.dumps(self.model_dump(mode="json"), sort_keys=True)

@@ -7,6 +7,8 @@ import pytest
 
 from sads.core.enums import Classification
 from sads.core.errors import ConfigurationError
+from sads.db.models import Task
+from sads.orchestrator.delivery import mission_gates
 from sads.projects.config import (
     GateSpec,
     ProjectConfig,
@@ -62,6 +64,40 @@ def test_invalid_configs_rejected(tmp_path: Path, bad: dict[str, object]) -> Non
     (tmp_path / ".sads" / "project.yaml").write_text(yaml.safe_dump(bad), encoding="utf-8")
     with pytest.raises(ConfigurationError):
         load_project_config(tmp_path)
+
+
+def test_gates_keep_their_declared_order_whatever_the_request() -> None:
+    # configure must run before build, and build before test: not alphabetical order.
+    config = ProjectConfig(
+        name="stock",
+        gates={
+            "configure": {"command": "cmake -S . -B build"},
+            "build": {"command": "cmake --build build"},
+            "test": {"command": "ctest --test-dir build"},
+            "lint": {"command": "clang-tidy", "mandatory": False},
+        },
+    )
+    assert list(config.gates_in_order(["test", "build", "configure"])) == [
+        "configure",
+        "build",
+        "test",
+    ]
+    assert list(config.gates_in_order({"test", "unknown"})) == ["test"]
+
+
+def test_mission_gates_run_in_declared_order() -> None:
+    config = ProjectConfig(
+        name="stock",
+        gates={
+            "configure": {"command": "cmake -S . -B build"},
+            "build": {"command": "cmake --build build"},
+            "test": {"command": "ctest --test-dir build"},
+            "lint": {"command": "clang-tidy", "mandatory": False},
+        },
+    )
+    review = Task(project_id="p", role="code-reviewer", title="r", spec="", required_gates=[])
+    ui = Task(project_id="p", role="frontend-engineer", title="u", spec="", required_gates=["lint"])
+    assert list(mission_gates(config, [review, ui])) == ["configure", "build", "test", "lint"]
 
 
 def test_fingerprint_changes_with_content() -> None:

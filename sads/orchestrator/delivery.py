@@ -85,7 +85,7 @@ def mission_gates(config: ProjectConfig, tasks: list[Task]) -> dict[str, GateSpe
     names = set(config.mandatory_gates())
     for task in tasks:
         names.update(task.required_gates)
-    return {name: config.gates[name] for name in sorted(names) if name in config.gates}
+    return config.gates_in_order(names)
 
 
 def mission_gate_status(session: Session, mission: Mission, commit: str) -> list[str]:

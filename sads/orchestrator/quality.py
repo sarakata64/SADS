@@ -146,7 +146,7 @@ class GatingStage:
         if run_git(workspace, "status", "--porcelain", "--untracked-files=no").stdout.strip():
             return StageOutcome.fail("the worktree has uncommitted changes; gates need a commit")
         base = run_git(workspace, "merge-base", base_ref, "HEAD").stdout.strip()
-        gates = {name: config.gates[name] for name in required}
+        gates = config.gates_in_order(required)
         return GatePlan(task_id, project.id, workspace, head, base, gates)
 
     def _record(self, plan: GatePlan, outcomes: list[GateOutcome]) -> None:
