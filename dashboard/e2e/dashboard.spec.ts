@@ -545,3 +545,47 @@ test("team notifications can be added, tested, switched and removed", async ({ p
   await row.getByRole("button", { name: "Remove team" }).click();
   await expect(card).toContainText("No webhook yet.");
 });
+
+test("charts show the period, zoom by dragging, isolate a series and show a table", async ({ page }) => {
+  await login(page);
+  await menu(page, "Charts");
+  await expect(page.getByRole("button", { name: "24 h" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("stat-runs")).toContainText("2");
+  const runs = page.getByTestId("panel-runs");
+  await expect(runs.getByRole("button", { name: /failed/ })).toBeVisible();
+  await expect(runs.getByRole("button", { name: /running/ })).toBeVisible();
+  await expect(page.getByTestId("panel-gates").getByRole("button", { name: /failed\s*1/ })).toBeVisible();
+
+  // The legend isolates one series, and a second click shows them all again.
+  const failed = runs.getByRole("button", { name: /failed/ });
+  await failed.click();
+  await expect(failed).toHaveAttribute("aria-pressed", "true");
+  await expect(runs.getByRole("img")).not.toHaveAccessibleName(/running/);
+  await failed.click();
+  await expect(runs.getByRole("img")).toHaveAccessibleName(/running/);
+
+  // Hovering shows the values of that moment; every panel follows the same crosshair.
+  const plot = page.getByTestId("panel-runs-plot");
+  const box = (await plot.boundingBox())!;
+  await page.mouse.move(box.x + box.width - 3, box.y + box.height / 2);
+  await expect(page.getByTestId("panel-runs-tip")).toContainText("running");
+
+  // Dragging across the plot zooms in; Back returns to the previous range.
+  const before = await page.getByTestId("charts-range").textContent();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 2, box.y + 30, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: "24 h" })).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("charts-range")).not.toHaveText(before ?? "");
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("button", { name: "24 h" })).toHaveAttribute("aria-pressed", "true");
+
+  // The same numbers as a table, then grouped by role.
+  await runs.getByRole("button", { name: "Table" }).click();
+  await expect(runs.getByRole("table")).toContainText("failed");
+  await runs.getByRole("button", { name: "Chart" }).click();
+  await page.getByLabel("Group by").selectOption("role");
+  await expect(runs.getByRole("button", { name: /security-auditor/ })).toBeVisible();
+  await expect(page.getByTestId("panel-runs").getByRole("heading")).toHaveText("Runs started, by role");
+});

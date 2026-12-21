@@ -61,6 +61,7 @@ npm run test:e2e       # end-to-end tests against a real, throwaway SADS backend
 - [HTTP API](docs/api.md) and its [OpenAPI document](docs/api/openapi.json)
 - [Security](docs/security.md)
 - [Operations](docs/operations.md): services, monitoring, backup and restore, upgrades, troubleshooting
+- [Charts, Prometheus and Grafana](docs/observability.md): the Charts page, the Prometheus endpoint, a ready Grafana dashboard and alerts
 - [Readiness assessment](docs/readiness.md)
 - [Architecture](docs/architecture/ARCHITECTURE.md) and [phase reports](docs/phase-reports/)
 

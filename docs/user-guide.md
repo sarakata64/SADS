@@ -138,6 +138,7 @@ A project never sees another project's knowledge. `sads knowledge search "<words
 | Where | What it shows |
 |---|---|
 | `sads metrics` or the Monitoring page | Success rates and durations by role and model, gate pass rates, queue depth, scheduler status |
+| The Charts page | Runs, agents at work, durations, cost, tokens, gates and tasks over a period you choose; drag to zoom. Prometheus and Grafana: [Charts, Prometheus and Grafana](observability.md) |
 | The Costs page | Token use and cost estimates per provider, model, project and mission. Each provider can have a daily budget (`daily_budget_usd`); when it is reached, tasks that need that provider wait for the next day (UTC) without losing attempts |
 | `sads health`, or `/api/v1/health` with your token | The installation's state |
 | `sads audit verify` | Checks the whole audit chain; exit code 2 if a record was altered |

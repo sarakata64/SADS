@@ -241,6 +241,30 @@ export interface SchedulerState {
   workers: SchedulerWorker[];
   started_from_dashboard: boolean;
 }
+export type SeriesGroup = "outcome" | "role" | "provider" | "model" | "project";
+export interface Series {
+  key: string;
+  values: (number | null)[];
+}
+export interface SeriesSet {
+  start: string;
+  end: string;
+  step: number;
+  group: SeriesGroup;
+  project: string | null;
+  buckets: string[];
+  panels: Record<"runs" | "active" | "duration" | "cost" | "tokens" | "gates" | "tasks", Series[]>;
+  totals: {
+    runs: number;
+    cost: number;
+    tokens: number;
+    gates_passed: number;
+    gates_failed: number;
+    tasks_done: number;
+    tasks_failed: number;
+    peak_agents: number;
+  };
+}
 export type WebhookKind = "slack" | "teams" | "discord" | "json";
 export interface WebhookView {
   name: string;
@@ -460,6 +484,8 @@ export const api = {
       `/providers/${encodeURIComponent(id)}`,
       change,
     ),
+  series: (p: { from: string; to: string; group: SeriesGroup; project?: string; step?: number }) =>
+    request<SeriesSet>("GET", `/metrics/series${q({ from: p.from, to: p.to, group: p.group, project: p.project, step: p.step })}`),
   notifications: () => request<NotificationsState>("GET", "/notifications"),
   addWebhook: (hook: WebhookNew) => request<NotificationsState>("POST", "/notifications/webhooks", hook),
   changeWebhook: (name: string, change: { enabled?: boolean; events?: string[] }) =>

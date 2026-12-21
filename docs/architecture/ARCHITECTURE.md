@@ -408,6 +408,8 @@ Implemented in `sads.knowledge.store`; entries live in `knowledge_docs`, with an
   - queue depth (`pending`, `ready`, `retry_wait`) and tasks by state;
   - tokens and cost per day and model (`GET /costs`, section 14).
 - **Scheduler heartbeats.** Each scheduler writes `scheduler_heartbeats` on every maintenance round. A scheduler not seen for 60 s is reported as stopped, with its pid.
+- **Prometheus** (`sads.monitoring.prometheus`, `GET /api/v1/metrics/prometheus`). The text format, computed from the database at each scrape: counters for runs, tokens, cost, gate results and selected events since the database was created, summaries for run and gate durations, gauges for tasks, missions, approvals, scheduler, providers and webhooks. Labels carry names only. `docker/observability/` holds Prometheus (token from a `credentials_file`), alert rules, and Grafana with a provisioned data source and dashboard, published on 127.0.0.1.
+- **Time series** (`sads.monitoring.series`, `GET /api/v1/metrics/series`). Buckets aligned on the step (1 min to 1 day, at most 500); runs per group (at most 8 series, the rest folded into "other"), agents at work as the peak of simultaneous runs per bucket (a sweep over start and end times), duration average and p95 of runs ended in the bucket, cost, tokens, gates, tasks finished (from `task.state_changed`).
 - **Team notifications** (`sads.notify`, `/api/v1/notifications`, `sads notify`). Webhooks are declared in `SADS_HOME/config/notifications.yaml` with their address as an `env://` or `secret://` reference (`sads.notify.config`). The relay (`sads.notify.relay.Relay`) runs as an asyncio task next to the scheduler in `sads run`, every 10 s, in a worker thread. Each webhook has a row in `notification_cursors`: in one `write_session` the relay reads the events after the cursor, turns the relevant ones into notices (`sads.notify.messages`: title, one sentence, project, link; EN or FR) and moves the cursor; it sends after the commit. Several schedulers therefore never send a notice twice, and a notice whose 3 attempts failed is not sent again (at most once); the failure stays on the cursor and is recorded as `notify.failed`. A new cursor starts at the newest event; events older than 24 h are skipped; a round sends at most 20 notices per webhook. `sads.notify.send` formats for Slack, Teams (Adaptive Card), Discord and JSON (optional HMAC-SHA256 signature), and never puts the address in an error. Only `https://` addresses, or `http://` to the loopback, are accepted.
 - **`/health`.** `status` and `checks` (database, schema, disk) describe what the API itself needs. `services` reports the scheduler and each configured provider (latest live verification, plus runs over the last hour; all-failure is flagged) without changing `status`: a stopped scheduler is information, not an API fault. A broken `providers.yaml` is reported there too.
 
@@ -433,6 +435,7 @@ A React + TypeScript single-page app in `dashboard/`, built with Vite into `dash
   - Providers: models, capabilities, verification status, live test after a cost warning. Providers are edited in `providers.yaml`.
   - Knowledge: scope selector (global only, or one project plus global), search, read-only view of file-based entries, editing of lessons, promotion requests, re-indexing.
   - Monitoring: services (scheduler, providers), queue, run and gate statistics.
+  - Charts: a time range (presets or dates), auto-refresh, grouping and project filter in one row; totals with sparklines; panels in SVG with a crosshair shared by all panels, drag to zoom (with a back stack), legend entries that isolate a series, and a table view. Series keep their colour for the session (categorical slots handed out in a fixed order per kind of series); outcomes use the status colours with their names.
   - Settings: language, desktop notifications (opt-in, only while the tab is hidden; the tab title also counts unseen events), the scheduler card, team notifications (webhooks: add with the address going to the OS keychain, test, switch, remove; message language), version, disconnect.
 - **Preview.** `POST /api/v1/missions/{id}/preview` signs a link (HMAC-SHA256 keyed by the API token, over the mission, the exact commit and the expiry; 15 minutes). `GET /preview/<mission>/<commit>/<expires>/<sig>/<path>` serves blobs of that commit with `git cat-file`, never from a working tree, with `..`, `.git` and backslashes refused. Responses carry `Content-Security-Policy: sandbox` without `allow-scripts` or `allow-same-origin`, plus `script-src 'none'`: agent-written pages render with their stylesheets and images, but run no script and get an opaque origin, so they cannot reach the dashboard's storage or the API.
 - **Observation API** used by the pages: `GET /runs`, `/runs/{id}`, `/runs/{id}/transcript`, `/gates`, `/gates/{id}/log`, `/audit`, `/costs`, `/approvals/{id}/preview`. Transcripts and logs are served only from inside `SADS_HOME`, whatever path a row holds.
@@ -461,7 +464,7 @@ SADS/
 │   ├── quality/                   # gate runner, built-in scanners, evidence, review
 │   ├── security/                  # policy engine, hook entry point, audit, secrets
 │   ├── knowledge/                 # store, indexer, retriever
-│   ├── monitoring/                # metrics, health, costs, alerts
+│   ├── monitoring/                # metrics, health, costs, Prometheus text, time series
 │   ├── notify/                    # webhooks: configuration, messages, formats, relay
 │   ├── ops/                       # backup and restore of SADS_HOME, doctor, start at logon
 │   └── api/                       # FastAPI app, auth, routes, schemas, websocket
@@ -472,7 +475,7 @@ SADS/
 ├── knowledge/global/
 ├── workflows/                     # mission templates (feature, bugfix, audit, release)
 ├── dashboard/                     # React + TypeScript app
-├── docker/                        # Dockerfile, compose.yaml
+├── docker/                        # Dockerfile, compose.yaml, observability/ (Prometheus, Grafana)
 ├── scripts/                       # install.ps1, install.sh
 ├── tests/                         # unit/ integration/ e2e/ live/ packaging/
 └── docs/                          # architecture/, phase-reports/, api/openapi.json, installation,

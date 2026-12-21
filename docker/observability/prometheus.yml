@@ -1,0 +1,18 @@
+# Prometheus scrapes SADS's figures every 30 s. The API token is read from a file, never
+# written here.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files: [/etc/prometheus/alerts.yml]
+
+scrape_configs:
+  - job_name: sads
+    metrics_path: /api/v1/metrics/prometheus
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/sads_token
+    static_configs:
+      # SADS on this machine (sads up). Docker Desktop reaches 127.0.0.1 through this
+      # name; on Linux, see docs/observability.md.
+      - targets: ["host.docker.internal:8765"]

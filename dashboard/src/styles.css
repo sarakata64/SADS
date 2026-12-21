@@ -9,6 +9,13 @@
   --warn: #a35f00;
   --bad: #b42318;
   --series-1: #257de0;  /* categorical slot 1 of the validated data-viz palette */
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
   --wait: #b4bccb;      /* waiting: a quiet grey, distinct from the line colour */
   font-family: system-ui, "Segoe UI", Roboto, sans-serif;
   font-size: 14px;
@@ -27,6 +34,13 @@
     --warn: #e0a243;
     --bad: #f07167;
     --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+    --series-7: #9887ef;
+    --series-8: #eb6263;
     --wait: #5d6779;
   }
 }
@@ -321,3 +335,53 @@ a:hover .graph-box, a:focus .graph-box { stroke-width: 2.5; }
 .hook-groups { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .hook-groups legend { font-weight: 600; margin-bottom: 4px; }
 .hook-groups label { flex-direction: row; align-items: flex-start; }
+
+/* Charts page (Grafana-like time series) */
+.ts-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.ts-presets { display: inline-flex; gap: 4px; }
+.ts-presets .btn { padding: 4px 10px; }
+.ts-on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.ts-toolbar input[type="datetime-local"] { font-size: 12.5px; }
+.ts-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.ts-stat { padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow: hidden; }
+.ts-stat-value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 14px; }
+.ts-panel { min-width: 0; }
+.ts-chart { position: relative; user-select: none; }
+.ts-hit { fill: transparent; cursor: crosshair; touch-action: none; }
+.ts-cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.ts-select { fill: color-mix(in srgb, var(--accent) 18%, transparent); stroke: var(--accent); stroke-width: 1; pointer-events: none; }
+.ts-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ts-dot { stroke: var(--panel); stroke-width: 2; pointer-events: none; }
+.ts-lines .ts-line { stroke-dasharray: 3000; stroke-dashoffset: 3000; animation: ts-draw 0.9s ease-out forwards; }
+.ts-bars .ts-bar { transform-box: fill-box; transform-origin: bottom; animation: bar-rise 0.5s ease-out backwards; }
+@keyframes ts-draw { to { stroke-dashoffset: 0; } }
+@keyframes bar-rise { from { transform: scaleY(0); } }
+.ts-tip-bg { fill: var(--panel); stroke: var(--line); filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.18)); }
+.ts-tip-head { fill: var(--muted); font-size: 11px; }
+.ts-tip-row { fill: var(--text); font-size: 11.5px; }
+.ts-tip-value { fill: var(--text); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ts-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0 0; padding: 0; }
+.ts-legend-item { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 2px 4px; border-radius: 4px; color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; }
+.ts-legend-item:hover { background: color-mix(in srgb, var(--line) 50%, transparent); }
+.ts-legend-item[aria-pressed="true"] { outline: 1px solid var(--accent); }
+.ts-dim { opacity: 0.45; }
+.ts-key { width: 12px; height: 4px; border-radius: 2px; }
+.ts-table { max-height: 240px; overflow: auto; }
+.ts-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.ts-line.s-1 { stroke: var(--series-1); } .ts-bar.s-1, .ts-dot.s-1, .ts-swatch.s-1 { fill: var(--series-1); } .ts-key.s-1 { background: var(--series-1); }
+.ts-line.s-2 { stroke: var(--series-2); } .ts-bar.s-2, .ts-dot.s-2, .ts-swatch.s-2 { fill: var(--series-2); } .ts-key.s-2 { background: var(--series-2); }
+.ts-line.s-3 { stroke: var(--series-3); } .ts-bar.s-3, .ts-dot.s-3, .ts-swatch.s-3 { fill: var(--series-3); } .ts-key.s-3 { background: var(--series-3); }
+.ts-line.s-4 { stroke: var(--series-4); } .ts-bar.s-4, .ts-dot.s-4, .ts-swatch.s-4 { fill: var(--series-4); } .ts-key.s-4 { background: var(--series-4); }
+.ts-line.s-5 { stroke: var(--series-5); } .ts-bar.s-5, .ts-dot.s-5, .ts-swatch.s-5 { fill: var(--series-5); } .ts-key.s-5 { background: var(--series-5); }
+.ts-line.s-6 { stroke: var(--series-6); } .ts-bar.s-6, .ts-dot.s-6, .ts-swatch.s-6 { fill: var(--series-6); } .ts-key.s-6 { background: var(--series-6); }
+.ts-line.s-7 { stroke: var(--series-7); } .ts-bar.s-7, .ts-dot.s-7, .ts-swatch.s-7 { fill: var(--series-7); } .ts-key.s-7 { background: var(--series-7); }
+.ts-line.s-8 { stroke: var(--series-8); } .ts-bar.s-8, .ts-dot.s-8, .ts-swatch.s-8 { fill: var(--series-8); } .ts-key.s-8 { background: var(--series-8); }
+.ts-line.s-ok { stroke: var(--ok); } .ts-bar.s-ok, .ts-dot.s-ok, .ts-swatch.s-ok { fill: var(--ok); } .ts-key.s-ok { background: var(--ok); }
+.ts-line.s-bad { stroke: var(--bad); } .ts-bar.s-bad, .ts-dot.s-bad, .ts-swatch.s-bad { fill: var(--bad); } .ts-key.s-bad { background: var(--bad); }
+.ts-line.s-warn { stroke: var(--warn); } .ts-bar.s-warn, .ts-dot.s-warn, .ts-swatch.s-warn { fill: var(--warn); } .ts-key.s-warn { background: var(--warn); }
+.ts-line.s-muted { stroke: var(--muted); } .ts-bar.s-muted, .ts-dot.s-muted, .ts-swatch.s-muted { fill: var(--muted); } .ts-key.s-muted { background: var(--muted); }
+@media (prefers-reduced-motion: reduce) {
+  .ts-lines .ts-line { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
+  .ts-bars .ts-bar { animation: none; }
+}

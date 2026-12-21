@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import shutil
-from typing import Annotated
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
+from fastapi.responses import PlainTextResponse
 from sqlalchemy import select, text
 
 from sads import __version__
@@ -100,3 +102,41 @@ def _check_disk(settings: Settings) -> Check:
     except OSError as exc:
         return Check(ok=False, detail=str(exc))
     return Check(ok=free >= settings.min_free_disk_bytes, detail=f"{free // 1_000_000} MB free")
+
+
+@router.get(
+    "/metrics/prometheus",
+    tags=["monitoring"],
+    response_class=PlainTextResponse,
+    responses={200: {"content": {"text/plain": {}}}},
+)
+def prometheus(ctx: Ctx, session: ReadSession) -> PlainTextResponse:
+    """SADS's figures in the Prometheus text format (for Prometheus and Grafana). Needs
+    the API token, like every route: in ``prometheus.yml``, ``authorization:
+    credentials_file``."""
+    from sads.monitoring.prometheus import CONTENT_TYPE, collect, render
+
+    return PlainTextResponse(render(collect(session, ctx.settings)), media_type=CONTENT_TYPE)
+
+
+@router.get("/metrics/series", tags=["monitoring"])
+def series(
+    session: ReadSession,
+    start: Annotated[datetime | None, Query(alias="from")] = None,
+    end: Annotated[datetime | None, Query(alias="to")] = None,
+    step: Annotated[int | None, Query(ge=60, le=86_400)] = None,
+    group: Annotated[str, Query(pattern="^(outcome|role|provider|model|project)$")] = "outcome",
+    project: str | None = None,
+) -> dict[str, Any]:
+    """Time series for the Charts page: one value per bucket from ``from`` to ``to``
+    (default: the last 24 hours). ``step`` in seconds; by default about 100 buckets."""
+    from sads.db.types import utcnow
+    from sads.monitoring.series import compute
+
+    end = _aware(end) if end else utcnow()
+    start = _aware(start) if start else end - timedelta(hours=24)
+    return compute(session, start=start, end=end, step=step, group=group, project=project)
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)

@@ -1,0 +1,45 @@
+# Prometheus and Grafana for SADS: graphs, history and alerts on SADS's own figures.
+#
+# SADS runs on this machine (sads up):
+#   $env:SADS_TOKEN_FILE = "$env:LOCALAPPDATA\SADS\config\api_token"     # Windows
+#   export SADS_TOKEN_FILE=~/.local/share/sads/config/api_token          # Linux
+#   docker compose -f docker/observability/compose.yaml up -d
+# Then open Grafana on http://127.0.0.1:3000 (dashboard "SADS").
+#
+# SADS runs with docker/compose.yaml: add this file to the same command instead, see
+# docs/observability.md. Both ports are published on 127.0.0.1 only.
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=90d
+    volumes:
+      - ./${SADS_PROMETHEUS_CONFIG:-prometheus.yml}:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ${SADS_TOKEN_FILE:?set SADS_TOKEN_FILE to the API token file (sads token show prints the token)}:/etc/prometheus/sads_token:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    depends_on: [prometheus]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"          # read-only viewing, from this machine only
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/sads.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:3000:3000"]
+    restart: unless-stopped
+
+volumes:
+  prometheus-data:
+  grafana-data:

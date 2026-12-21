@@ -148,6 +148,7 @@ Un projet ne voit jamais les connaissances d'un autre projet. `sads knowledge se
 | Où | Ce qu'on y voit |
 |---|---|
 | `sads metrics` ou la page Supervision | Taux de réussite et durées par rôle et par modèle, taux de réussite des gates, file d'attente, état du planificateur |
+| La page Graphiques | Exécutions, agents au travail, durées, coût, jetons, gates et tâches sur la période de votre choix ; glissez pour zoomer. Prometheus et Grafana : [Graphiques, Prometheus et Grafana](observabilite.md) |
 | La page Coûts | Dépense du jour face à chaque budget quotidien (`daily_budget_usd`), dépense par jour, jetons et coûts estimés par fournisseur, modèle, projet et mission. Quand le budget d'un fournisseur est atteint, les tâches qui en ont besoin attendent le lendemain (UTC) sans perdre de tentative |
 | `sads doctor` | Ce qui bloque, et la commande qui le corrige |
 | `sads health`, ou `/api/v1/health` avec votre jeton | L'état de l'installation |

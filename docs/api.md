@@ -25,6 +25,8 @@ Binding to anything other than a loopback address needs `sads serve --allow-remo
 | GET | `/health` | Database, schema, disk; `services` reports the scheduler and providers |
 | GET | `/events?after=<seq>` | Event log by sequence number. `latest=true` returns the last `limit` events instead (still oldest first) |
 | GET | `/metrics?days=7` | Run and gate statistics, queue, tasks by state |
+| GET | `/metrics/series?from=&to=&step=&group=&project=` | Time series for the Charts page: runs (grouped by `outcome`, `role`, `provider`, `model` or `project`), agents at work, duration (average, 95th percentile), cost, tokens, gates, tasks finished, and totals. Default: the last 24 hours, about 100 buckets; at most 500 |
+| GET | `/metrics/prometheus` | The Prometheus text format ([Charts, Prometheus and Grafana](observability.md)) |
 | GET | `/costs?days=30` | Token use and cost estimates |
 
 **Sign-in**
