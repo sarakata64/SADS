@@ -136,9 +136,23 @@ A project never sees another project's knowledge. `sads knowledge search "<words
 | Where | What it shows |
 |---|---|
 | `sads metrics` or the Monitoring page | Success rates and durations by role and model, gate pass rates, queue depth, scheduler status |
-| The Costs page | Token use and cost estimates per provider, model, project and mission. Each provider can have a daily budget (`daily_budget_usd`); when it is reached, the router stops choosing that provider |
+| The Costs page | Token use and cost estimates per provider, model, project and mission. Each provider can have a daily budget (`daily_budget_usd`); when it is reached, tasks that need that provider wait for the next day (UTC) without losing attempts |
 | `sads health`, or `/api/v1/health` with your token | The installation's state |
 | `sads audit verify` | Checks the whole audit chain; exit code 2 if a record was altered |
+
+### When a provider runs out of credit, or the machine stops
+
+Some failures are not the task's fault. SADS then waits instead of spending the task's attempts (3 by default):
+
+| What happens | What SADS does | What you do |
+|---|---|---|
+| No credit or quota left on the provider's account | Pauses the provider and checks again every 15 minutes. A banner on the Overview and Providers pages says so, and a desktop notification if you turned them on | Top up the account, then **Resume now** (or `sads provider resume <id>`) |
+| Usage limit of a subscription reached | Waits until the reset time when the provider gives it, otherwise 15 minutes | Nothing, or **Resume now** |
+| Rate limit, outage, network down | Short pause (2 to 5 minutes), then tries again | Nothing |
+| Daily budget reached (`daily_budget_usd`) | Tasks wait for the next day (UTC) | Raise the budget in `providers.yaml` and restart, or wait |
+| SADS stopped, the PC restarted or went to sleep | The interrupted task starts again and resumes the agent's session when it can. Up to 3 interruptions per task do not count as attempts | Nothing. With `sads up`, a scheduler that stops is started again |
+
+If another provider in `providers.yaml` can do the work, SADS uses it during the pause. `sads doctor` lists every pause with what to do.
 
 ## 8. Day-to-day commands
 
@@ -147,6 +161,8 @@ A project never sees another project's knowledge. `sads knowledge search "<words
 | Start everything and open the dashboard | `sads up` (Ctrl+C stops it), or `sads service install` to start it at each logon |
 | Open the dashboard signed in | `sads open` |
 | Find what blocks progress | `sads doctor` |
+| Run a project's gates yourself, or in CI | `sads project check <path>` |
+| Use a provider again after topping it up | `sads provider resume <id>` |
 | Start a new project | `sads project init <path> --template static-web` (`sads project templates` lists them) |
 | List projects, missions, tasks | `sads project list`, `sads mission list`, `sads task list` |
 | Cancel | `sads mission cancel <id>`, `sads task cancel <id>` |

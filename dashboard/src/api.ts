@@ -217,7 +217,15 @@ export interface Provider {
   description: string;
   has_api_key: boolean;
   daily_budget_usd: number | null;
+  paused: ProviderPause | null;
   models: ProviderModel[];
+}
+export interface ProviderPause {
+  reason: "credit" | "usage_limit" | "rate_limit" | "outage" | "network";
+  since: string;
+  until: string;
+  detail: string;
+  label: string;
 }
 export interface Event {
   seq: number;
@@ -398,6 +406,8 @@ export const api = {
   decide: (id: string, approve: boolean, reason: string) =>
     request<Approval>("POST", `/approvals/${id}/${approve ? "approve" : "reject"}`, { reason }),
   providers: () => request<Provider[]>("GET", "/providers"),
+  resumeProvider: (id: string) =>
+    request<{ woken: number }>("POST", `/providers/${encodeURIComponent(id)}/resume`),
   testModel: (provider: string, model: string) =>
     request<{ ok: boolean; checks: Json; duration_s: number }>(
       "POST",

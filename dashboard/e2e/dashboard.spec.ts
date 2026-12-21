@@ -195,6 +195,23 @@ test("costs and providers", async ({ page }) => {
   await expect(page.getByText("unverified")).toBeVisible();
 });
 
+test("a provider out of credit is explained and can be resumed", async ({ page }) => {
+  await login(page);
+  const notice = page.getByTestId("paused-local-llm");
+  await expect(notice).toContainText("local-llm has no credit or quota left.");
+  await expect(notice).toContainText("without losing attempts");
+  await expect(notice).toContainText("Top up the account");
+  await expect(page.getByTestId("live-events")).toContainText("Provider local-llm paused: no credit left");
+  await page.getByRole("link", { name: "Providers" }).click();
+  const onProviders = page.getByTestId("paused-local-llm");
+  await expect(onProviders).toBeVisible();
+  await onProviders.getByRole("button", { name: "Resume now" }).click();
+  await expect(page.getByTestId("paused-local-llm")).toHaveCount(0);
+  await page.getByRole("link", { name: "Overview" }).click();
+  await expect(page.getByTestId("paused-providers")).toHaveCount(0);
+  await expect(page.getByTestId("live-events")).toContainText("Provider local-llm resumed");
+});
+
 test("projects can be registered from the dashboard, with errors shown", async ({ page }) => {
   await login(page);
   await page.getByRole("link", { name: "Projects" }).click();
@@ -403,6 +420,13 @@ test("the overview charts agents over time and explains events in words", async 
   await timeline.locator(".tl-row", { hasText: "security-auditor" }).hover();
   await expect(page.getByTestId("timeline-tip")).toContainText("security-auditor");
   await expect(page.getByTestId("timeline-tip")).toContainText("running");
+  // runs per hour, by outcome: the last hour holds the agent at work
+  const bars = page.getByTestId("activity-bars");
+  await expect(bars.locator(".act-running")).toHaveCount(1);
+  await bars.locator(".chart-hit").last().hover();
+  await expect(page.getByTestId("activity-tip")).toContainText("1 running");
+  // the figures carry their trend lines
+  await expect(page.getByTestId("kpi-working").getByRole("img", { name: "Runs per hour, last 24 hours" })).toBeVisible();
   // events are sentences, loaded from history, never raw JSON
   const events = page.getByTestId("live-events");
   await expect(events.locator("li").first()).toBeVisible();

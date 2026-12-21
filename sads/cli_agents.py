@@ -42,7 +42,10 @@ def provider_list() -> None:
         typer.echo(f"no providers configured ({providers_path(settings.home)})")
         typer.echo("start with 'sads provider init-claude' or copy configs/providers.example.yaml")
         return
+    from sads.orchestrator.provider_pause import pauses
+
     verified: dict[tuple[str, str], bool] = {}
+    paused: dict[str, dict[str, object]] = {}
     engine = create_db_engine(settings.effective_database_url)
     try:
         with create_session_factory(engine)() as s:
@@ -50,18 +53,46 @@ def provider_list() -> None:
                 select(ProviderVerification).order_by(ProviderVerification.created_at)
             ):
                 verified[(row.provider_id, row.model)] = row.ok
+            paused = pauses(s, list(config.providers))
     except Exception:  # database not initialised yet: verification state is simply unknown
-        verified = {}
+        verified, paused = {}, {}
     finally:
         engine.dispose()
     for pid, spec in config.providers.items():
         state = "enabled" if spec.enabled else "disabled"
         typer.echo(f"{pid}  [{spec.type}, {spec.data_location}, {state}]")
+        if pid in paused:
+            pause = paused[pid]
+            typer.echo(f"  PAUSED: {pause['label']} until {pause['until']}")
+            typer.echo(f"  resume it now with 'sads provider resume {pid}'")
         for model in spec.models:
             seen = verified.get((pid, model))
             status = "unverified" if seen is None else ("live-verified" if seen else "probe failed")
             caps = ",".join(sorted(c.value for c in spec.capabilities(model)))
             typer.echo(f"  {model:<28} runtime={spec.runtime_for(model):<12} {status:<14} {caps}")
+
+
+@provider_app.command("resume")
+def provider_resume(provider_id: str) -> None:
+    """End a provider's pause now (for example once its account is topped up)."""
+    from sads.db.session import create_db_engine, create_session_factory, write_session
+    from sads.orchestrator.provider_pause import resume_provider
+    from sads.providers.config import load_providers
+
+    settings = Settings()
+    try:
+        if provider_id not in load_providers(settings.home).providers:
+            raise SADSError(f"no provider '{provider_id}' in providers.yaml")
+    except SADSError as exc:
+        raise _fail(exc) from exc
+    engine = create_db_engine(settings.effective_database_url)
+    try:
+        with write_session(create_session_factory(engine)) as s:
+            woken = resume_provider(s, provider_id, actor=settings.human_actor)
+            s.commit()
+    finally:
+        engine.dispose()
+    typer.echo(f"resumed {provider_id}; {woken} waiting tasks start again")
 
 
 @provider_app.command("test")

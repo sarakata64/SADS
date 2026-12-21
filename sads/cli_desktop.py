@@ -2,7 +2,9 @@
 
 ``sads up`` starts what is not already running (the API with the dashboard, and the
 scheduler) as child processes, waits for the API, then opens the dashboard already
-signed in. Ctrl+C stops the children it started, and only those.
+signed in. While it runs it supervises: a child that exits is started again, and a
+service it was reusing from another process is replaced by its own once it stops
+answering. Ctrl+C stops the children it started, and only those.
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ import subprocess
 import sys
 import time
 import webbrowser
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, TextIO
 
@@ -24,6 +28,9 @@ if TYPE_CHECKING:
     import psutil
 
 STOP_GRACE_S = 30.0  # the scheduler finishes its current step before it exits
+RESTART_LIMIT = 5  # restarts of one service within RESTART_WINDOW_S before giving up
+RESTART_WINDOW_S = 600.0
+PROBE_EVERY_S = 15.0  # how often a reused service is checked
 
 
 def _api_alive(base_url: str) -> bool:
@@ -102,6 +109,76 @@ def up_command(
         _up(browser, port, max_concurrency, scheduler, output=None)
 
 
+class SupervisionError(Exception):
+    """A service keeps exiting: restarting it again would only hide the problem."""
+
+
+@dataclass
+class Service:
+    name: str
+    argv: list[str]
+    alive: Callable[[], bool]  # answers for this service whoever runs it
+    reused: str = ""  # what to print when another process already runs it
+    proc: subprocess.Popen[bytes] | None = None  # set when this command runs it
+    restarts: list[float] = field(default_factory=list)
+
+
+class Supervisor:
+    """Keeps the wanted services running: its own children, and the ones it reuses."""
+
+    def __init__(
+        self,
+        services: list[Service],
+        spawn: Callable[[list[str]], subprocess.Popen[bytes]],
+        *,
+        say: Callable[[str], None],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self.services = services
+        self.spawn = spawn
+        self.say = say
+        self.clock = clock
+        self._next_probe = 0.0
+
+    @property
+    def children(self) -> list[tuple[str, subprocess.Popen[bytes]]]:
+        return [(s.name, s.proc) for s in self.services if s.proc is not None]
+
+    def start_missing(self) -> None:
+        for service in self.services:
+            if service.alive():
+                self.say(service.reused or f"{service.name} already running: using it")
+            else:
+                service.proc = self.spawn(service.argv)
+        self._next_probe = self.clock() + PROBE_EVERY_S
+
+    def check(self) -> None:
+        """One supervision round. Raises SupervisionError when a service keeps failing."""
+        now = self.clock()
+        probe = now >= self._next_probe
+        if probe:
+            self._next_probe = now + PROBE_EVERY_S
+        for service in self.services:
+            if service.proc is not None:
+                code = service.proc.poll()
+                if code is None:
+                    continue
+                self.say(f"{service.name} exited with code {code}; starting it again")
+            elif probe and not service.alive():
+                self.say(f"the {service.name} this command was reusing stopped; starting one")
+            else:
+                continue
+            service.restarts = [t for t in service.restarts if now - t < RESTART_WINDOW_S]
+            if len(service.restarts) >= RESTART_LIMIT:
+                raise SupervisionError(
+                    f"{service.name} stopped {RESTART_LIMIT + 1} times in "
+                    f"{int(RESTART_WINDOW_S // 60)} min; see its output above, then run "
+                    "'sads doctor'"
+                )
+            service.restarts.append(now)
+            service.proc = self.spawn(service.argv)
+
+
 def _up(
     browser: bool,
     port: int | None,
@@ -117,30 +194,40 @@ def _up(
     init()  # idempotent: database, token, shared knowledge
     base = api_base_url(settings, port)
     entry = [sys.executable, "-m", "sads.cli"]
-    children: list[tuple[str, subprocess.Popen[bytes]]] = []
 
-    def start(name: str, argv: list[str]) -> None:
+    def spawn(argv: list[str]) -> subprocess.Popen[bytes]:
         stderr = subprocess.STDOUT if output is not None else None
-        children.append((name, subprocess.Popen(argv, stdout=output, stderr=stderr)))
+        return subprocess.Popen(argv, stdout=output, stderr=stderr)
 
-    if _api_alive(base):
-        typer.echo(f"API already running on {base}: using it")
-    else:
-        start("api", [*entry, "serve", *(["--port", str(port)] if port else [])])
-    if not scheduler:
-        typer.echo("scheduler not started (--no-scheduler)")
-    elif _scheduler_running(settings):
-        typer.echo("a scheduler is already running: using it")
-    else:
+    services = [
+        Service(
+            "api",
+            [*entry, "serve", *(["--port", str(port)] if port else [])],
+            lambda: _api_alive(base),
+            reused=f"API already running on {base}: using it",
+        )
+    ]
+    if scheduler:
         concurrency = ["--max-concurrency", str(max_concurrency)] if max_concurrency else []
-        start("scheduler", [*entry, "run", *concurrency])
-    if children:
+        services.append(
+            Service(
+                "scheduler",
+                [*entry, "run", *concurrency],
+                lambda: _scheduler_running(settings),
+                reused="a scheduler is already running: using it",
+            )
+        )
+    else:
+        typer.echo("scheduler not started (--no-scheduler)")
+    supervisor = Supervisor(services, spawn, say=typer.echo)
+    supervisor.start_missing()
+    if supervisor.children:
         _write_pid_file(settings)
 
     try:
         deadline = time.monotonic() + 180
         while not _api_alive(base):
-            for name, proc in children:
+            for name, proc in supervisor.children:
                 if proc.poll() is not None:
                     typer.echo(f"{name} exited with code {proc.returncode}", err=True)
                     raise typer.Exit(code=1)
@@ -150,20 +237,21 @@ def _up(
             time.sleep(0.5)
         typer.echo(f"SADS is up: {base}")
         _open_dashboard(settings, base, browser=browser)
-        if not children:
+        if not supervisor.children:
             return
         typer.echo("Ctrl+C stops what this command started")
         while True:
-            for name, proc in children:
-                if proc.poll() is not None:
-                    typer.echo(f"{name} exited with code {proc.returncode}", err=True)
-                    raise typer.Exit(code=proc.returncode or 1)
+            try:
+                supervisor.check()
+            except SupervisionError as exc:
+                typer.echo(str(exc), err=True)
+                raise typer.Exit(code=1) from exc
             time.sleep(1)
     except KeyboardInterrupt:
         typer.echo("stopping...")
     finally:
-        _stop(children)
-        if children:
+        _stop(supervisor.children)
+        if supervisor.children:
             _remove_pid_file(settings)
 
 

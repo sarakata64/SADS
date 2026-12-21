@@ -4289,6 +4289,58 @@
         ]
       }
     },
+    "/api/v1/providers/{provider_id}/resume": {
+      "post": {
+        "description": "End a provider's pause now (for example once its account is topped up) and wake\nthe tasks that were waiting for it.",
+        "operationId": "resume_api_v1_providers__provider_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Resume Api V1 Providers  Provider Id  Resume Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resume",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
     "/api/v1/roles": {
       "get": {
         "description": "The roles a plan can use (dispatchable ones), for the plan editor.",

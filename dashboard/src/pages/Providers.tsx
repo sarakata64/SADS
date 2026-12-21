@@ -1,10 +1,11 @@
 import { api } from "../api";
 import { useI18n } from "../i18n";
+import { PauseNotice } from "../pauses";
 import { Action, Badge, Loading, Section, useData } from "../ui";
 
 export function Providers() {
   const { t } = useI18n();
-  const providers = useData(() => api.providers(), [], false);
+  const providers = useData(() => api.providers(), []);
   return (
     <div className="stack">
       <p className="muted">{t("providers.edit")}</p>
@@ -13,6 +14,7 @@ export function Providers() {
           <>
             {rows.map((p) => (
               <Section key={p.id} title={`${p.id} (${p.type})`}>
+                <PauseNotice provider={p} onResumed={providers.reload} />
                 <dl className="facts">
                   <dt>{t("providers.location")}</dt>
                   <dd>

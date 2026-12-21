@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from sads.core.errors import SADSError
+from sads.providers.availability import DEFAULT_WAIT_S, PauseReason, Unavailable, classify
 
 
 class Capability(StrEnum):
@@ -30,6 +31,7 @@ class DataLocation(StrEnum):
 class ErrorKind(StrEnum):
     AUTH = "auth"
     RATE_LIMIT = "rate_limit"
+    CREDIT = "credit"  # no credit or quota left on the account: a person must top it up
     UNAVAILABLE = "unavailable"
     BAD_REQUEST = "bad_request"
     CONTEXT_LENGTH = "context_length"
@@ -45,7 +47,24 @@ class ProviderError(SADSError):
 
     @property
     def transient(self) -> bool:
+        """Worth retrying within the same call (rate limit, outage)."""
         return self.kind in (ErrorKind.RATE_LIMIT, ErrorKind.UNAVAILABLE)
+
+    @property
+    def pause(self) -> Unavailable | None:
+        """Why the provider should be paused, if this error is not the task's fault."""
+        if self.kind is ErrorKind.CREDIT:
+            return Unavailable(PauseReason.CREDIT, DEFAULT_WAIT_S[PauseReason.CREDIT])
+        if self.kind is ErrorKind.RATE_LIMIT:
+            wait = self.retry_after or DEFAULT_WAIT_S[PauseReason.RATE_LIMIT]
+            return Unavailable(PauseReason.RATE_LIMIT, wait)
+        if self.kind is ErrorKind.UNAVAILABLE:
+            found = classify(str(self))
+            reason = found.reason if found else PauseReason.OUTAGE
+            if reason not in (PauseReason.NETWORK, PauseReason.OUTAGE):
+                reason = PauseReason.OUTAGE
+            return Unavailable(reason, self.retry_after or DEFAULT_WAIT_S[reason])
+        return None
 
 
 Role = Literal["system", "user", "assistant", "tool"]

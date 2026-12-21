@@ -54,6 +54,21 @@ export function attentionFor(
         body: str(p.status),
         href: `#/missions/${str(p.mission_id)}`,
       };
+    case "provider.paused":
+      // Only what a person must act on: money or a usage window, not a short outage.
+      return ["credit", "usage_limit"].includes(str(p.reason))
+        ? {
+            title: t("notify.providerPaused", { provider: str(p.provider_id) }),
+            body: t(`pause.short.${str(p.reason)}` as MessageKey),
+            href: "#/providers",
+          }
+        : null;
+    case "budget.reached":
+      return {
+        title: t("notify.budgetReached", { provider: str(p.provider_id) }),
+        body: t("notify.budgetBody"),
+        href: "#/costs",
+      };
     case "task.state_changed":
       return str(p.to) === "needs_human"
         ? { title: t("notify.needsHuman"), body: str(p.reason), href: `#/tasks/${str(p.task_id)}` }

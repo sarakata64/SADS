@@ -85,3 +85,44 @@ def test_plan_auto_runs_in_background(settings: Settings, engine: Engine, tmp_pa
         assert status == "awaiting_plan_approval"
         again = client.post(f"/api/v1/missions/{mission['id']}/plan-auto", headers=H)
         assert again.status_code == 400
+
+
+def test_a_paused_provider_is_shown_and_can_be_resumed(
+    settings: Settings, engine: Engine, tmp_path: Path
+) -> None:
+    from sqlalchemy.orm import sessionmaker
+
+    from sads.core.enums import TaskState
+    from sads.db.models import Project, Task
+    from sads.orchestrator.provider_pause import pause_provider
+    from sads.providers.availability import PauseReason
+
+    save_providers(settings.home, fake_provider_file())
+    factory = sessionmaker(engine, expire_on_commit=False)
+    with factory() as s:
+        project = Project(name="demo", repo_path=str(tmp_path))
+        s.add(project)
+        s.flush()
+        waiting = Task(
+            project_id=project.id,
+            role="backend-engineer",
+            title="t",
+            spec="",
+            state=TaskState.RETRY_WAIT,
+            last_error="waiting for provider fake: no credit or quota left on the account",
+        )
+        s.add(waiting)
+        pause_provider(s, "fake", PauseReason.CREDIT, 900, "credit balance is too low")
+        s.commit()
+
+    client = TestClient(create_app(settings, engine=engine, token=TOKEN))
+    [fake] = client.get("/api/v1/providers", headers=H).json()
+    assert fake["paused"]["reason"] == "credit"
+    assert fake["paused"]["label"] == "no credit or quota left on the account"
+
+    assert client.post("/api/v1/providers/nope/resume", headers=H).status_code == 404
+    resumed = client.post("/api/v1/providers/fake/resume", headers=H)
+    assert resumed.status_code == 200 and resumed.json() == {"woken": 1}
+    assert client.get("/api/v1/providers", headers=H).json()[0]["paused"] is None
+    with factory() as s:
+        assert s.get_one(Task, waiting.id).state is TaskState.READY

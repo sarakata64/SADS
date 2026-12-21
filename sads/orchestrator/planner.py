@@ -24,6 +24,7 @@ from sads.orchestrator.dispatch import AgentServices, build_system_prompt, requi
 from sads.orchestrator.events import record_event
 from sads.orchestrator.missions import PlanError, TaskPlan, attach_plan
 from sads.projects.registry import project_config
+from sads.providers.availability import LABELS
 from sads.providers.router import RouteRequest
 from sads.providers.runtimes.base import AgentRunRequest, AgentRunResult
 from sads.security.audit import ingest_hook_log
@@ -113,7 +114,8 @@ async def plan_mission(
                 stop_reason = "planning stopped"  # a policy breach is not retried
                 break
             if result.transient:
-                stop_reason = "provider unavailable"
+                why = LABELS[result.pause.reason] if result.pause else "unavailable"
+                stop_reason = f"provider unavailable ({why}); try again later"
                 break
     with write_session(services.session_factory) as s:
         mission = s.get_one(Mission, mission_id)

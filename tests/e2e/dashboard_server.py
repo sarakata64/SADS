@@ -53,7 +53,9 @@ def seed(home: Path) -> None:
     from sads.db.models import Approval, GateResult, Run, Task
     from sads.db.session import create_db_engine, create_session_factory, write_session
     from sads.knowledge.store import capture_lesson, index_global
+    from sads.orchestrator.provider_pause import pause_provider
     from sads.orchestrator.state_machine import transition
+    from sads.providers.availability import PauseReason
     from sads.providers.config import ModelSpec, ProvidersFile, ProviderSpec, save_providers
     from sads.providers.types import Capability
     from sads.security.audit import append_audit
@@ -251,6 +253,14 @@ def seed(home: Path) -> None:
                 requested_by="user:owner",
                 payload={"commit": commit, "target": "main", "integration_branch": branch},
             )
+        )
+        # The account behind the local model has run dry: SADS paused it.
+        pause_provider(
+            s,
+            "local-llm",
+            PauseReason.CREDIT,
+            3600,
+            "HTTP 400: Your credit balance is too low to access the API.",
         )
         s.commit()
         assert s.get_one(Task, api_task.id).state is TaskState.NEEDS_HUMAN

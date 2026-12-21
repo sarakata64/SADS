@@ -17,13 +17,13 @@ Verified against Claude Code 2.1.x:
 from __future__ import annotations
 
 import json
-import re
 import sys
 import uuid
 from pathlib import Path
 from typing import Any
 
 from sads.execution.process import build_env, run_process
+from sads.providers.availability import classify
 from sads.providers.config import ProviderSpec
 from sads.providers.runtimes.base import AgentRunRequest, AgentRunResult, emit
 from sads.providers.types import Usage
@@ -34,10 +34,6 @@ CATEGORY_TOOLS = {
     "shell": ["Bash"],
     "web": ["WebFetch", "WebSearch"],
 }
-TRANSIENT_PATTERNS = re.compile(
-    r"rate.?limit|usage limit|overloaded|529|503|temporarily unavailable|quota|try again later",
-    re.IGNORECASE,
-)
 PROXY_VARS = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "CLAUDE_CONFIG_DIR")
 
 
@@ -154,13 +150,15 @@ class ClaudeCodeRuntime:
                 detail = (
                     "timed out" if proc.timed_out else "no output for too long"
                 ) + f"; {detail}"
+            pause = None if proc.timed_out else classify(detail)
             return AgentRunResult(
                 ok=False,
                 summary="",
                 session_id=state["session_id"],
                 exit_code=proc.returncode,
                 error=detail,
-                transient=bool(TRANSIENT_PATTERNS.search(detail)) and not proc.timed_out,
+                transient=pause is not None,
+                pause=pause,
                 turns=state["turns"],
             )
         usage_raw = result.get("usage") or {}
@@ -178,6 +176,7 @@ class ClaudeCodeRuntime:
             if isinstance(d, dict)
         ]
         error = "" if not is_error else f"{result.get('subtype')}: {text[:2000]}"
+        pause = classify(error) if is_error else None
         return AgentRunResult(
             ok=proc.returncode == 0 and not is_error,
             summary=text,
@@ -187,7 +186,8 @@ class ClaudeCodeRuntime:
             session_id=str(result.get("session_id") or state["session_id"] or "") or None,
             exit_code=proc.returncode,
             error=error,
-            transient=is_error and bool(TRANSIENT_PATTERNS.search(error)),
+            transient=pause is not None,
+            pause=pause,
             denials=denials,
             turns=int(result.get("num_turns") or state["turns"]),
             structured=result.get("structured_output")

@@ -79,7 +79,8 @@ class Router:
         registry: ProviderRegistry,
         *,
         spent_today: Callable[[str], float] = lambda _pid: 0.0,
-        is_paused: Callable[[str], bool] = lambda _pid: False,
+        # Why the provider is paused (credit, usage limit, outage...), or None/False if not.
+        is_paused: Callable[[str], str | bool | None] = lambda _pid: None,
         is_verified: Callable[[str, str], bool] = lambda _pid, _model: False,
     ) -> None:
         self.registry = registry
@@ -130,8 +131,6 @@ class Router:
     ) -> str | None:
         if not spec.enabled:
             return "disabled"
-        if self.is_paused(pid):
-            return "paused after rate-limit or outage"
         missing = needed - spec.capabilities(model)
         if missing:
             return f"missing capabilities {sorted(c.value for c in missing)}"
@@ -142,6 +141,11 @@ class Router:
                 f"data location '{spec.data_location}' not allowed for "
                 f"{request.classification} projects"
             )
+        # Checked after the fixed rules, so "paused" and "daily budget" mean the provider
+        # would otherwise be eligible: waiting for it makes sense.
+        paused = self.is_paused(pid)
+        if paused:
+            return f"paused: {paused}" if isinstance(paused, str) else "paused"
         if spec.daily_budget_usd is not None and self.spent_today(pid) >= spec.daily_budget_usd:
             return f"daily budget of ${spec.daily_budget_usd:.2f} reached"
         return None

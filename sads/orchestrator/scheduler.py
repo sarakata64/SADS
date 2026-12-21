@@ -165,7 +165,13 @@ class Scheduler:
         with write_session(self.sf) as session:
             now = self.clock()
             self._beat(session, now)
-            recover(session, now=now)
+            # Never reclaim what this process is still doing: after the machine slept, the
+            # lease looks expired, but the heartbeat renews it on the next beat.
+            recover(
+                session,
+                now=now,
+                still_working=lambda t: t.lease_owner == self.worker_id and t.id in self._running,
+            )
             self._wake_retries(session, now)
             self._promote(session)
             for mission in session.scalars(

@@ -146,10 +146,24 @@ Un projet ne voit jamais les connaissances d'un autre projet. `sads knowledge se
 | Où | Ce qu'on y voit |
 |---|---|
 | `sads metrics` ou la page Supervision | Taux de réussite et durées par rôle et par modèle, taux de réussite des gates, file d'attente, état du planificateur |
-| La page Coûts | Dépense du jour face à chaque budget quotidien (`daily_budget_usd`), dépense par jour, jetons et coûts estimés par fournisseur, modèle, projet et mission. Quand le budget d'un fournisseur est atteint, le routeur ne le choisit plus |
+| La page Coûts | Dépense du jour face à chaque budget quotidien (`daily_budget_usd`), dépense par jour, jetons et coûts estimés par fournisseur, modèle, projet et mission. Quand le budget d'un fournisseur est atteint, les tâches qui en ont besoin attendent le lendemain (UTC) sans perdre de tentative |
 | `sads doctor` | Ce qui bloque, et la commande qui le corrige |
 | `sads health`, ou `/api/v1/health` avec votre jeton | L'état de l'installation |
 | `sads audit verify` | Vérifie toute la chaîne d'audit ; code de sortie 2 si un enregistrement a été modifié |
+
+### Quand un fournisseur n'a plus de crédit, ou que la machine s'arrête
+
+Certains échecs ne sont pas la faute de la tâche. SADS attend alors, au lieu de consommer ses tentatives (3 par défaut) :
+
+| Ce qui arrive | Ce que fait SADS | Ce que vous faites |
+|---|---|---|
+| Plus de crédit ni de quota sur le compte du fournisseur | Met le fournisseur en pause et revérifie toutes les 15 minutes. Une bannière l'indique sur la Vue d'ensemble et la page Fournisseurs, ainsi qu'une notification si vous les avez activées | Rechargez le compte, puis **Reprendre maintenant** (ou `sads provider resume <id>`) |
+| Limite d'utilisation d'un abonnement atteinte | Attend l'heure de remise à zéro quand le fournisseur la donne, sinon 15 minutes | Rien, ou **Reprendre maintenant** |
+| Débit limité, panne, réseau coupé | Courte pause (2 à 5 minutes), puis nouvel essai | Rien |
+| Budget du jour atteint (`daily_budget_usd`) | Les tâches attendent le lendemain (UTC) | Augmentez le budget dans `providers.yaml` et redémarrez, ou attendez |
+| SADS arrêté, PC redémarré ou mis en veille | La tâche interrompue repart et reprend la session de l'agent quand c'est possible. Jusqu'à 3 interruptions par tâche ne comptent pas comme des tentatives | Rien. Avec `sads up`, un planificateur qui s'arrête est relancé |
+
+Si un autre fournisseur de `providers.yaml` sait faire le travail, SADS l'utilise pendant la pause. `sads doctor` liste chaque pause avec ce qu'il faut faire.
 
 ## 8. Commandes de tous les jours
 
@@ -158,6 +172,8 @@ Un projet ne voit jamais les connaissances d'un autre projet. `sads knowledge se
 | Tout démarrer et ouvrir le tableau de bord | `sads up` (Ctrl+C arrête tout), ou `sads service install` pour démarrer à chaque ouverture de session |
 | Ouvrir le tableau de bord déjà connecté | `sads open` |
 | Trouver ce qui bloque | `sads doctor` |
+| Lancer vous-même les gates d'un projet, ou en CI | `sads project check <chemin>` |
+| Réutiliser un fournisseur après l'avoir rechargé | `sads provider resume <id>` |
 | Créer un nouveau projet | `sads project init <chemin> --template static-web` |
 | Lister projets, missions, tâches | `sads project list`, `sads mission list`, `sads task list` |
 | Annuler | `sads mission cancel <id>`, `sads task cancel <id>` |

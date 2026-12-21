@@ -13,8 +13,6 @@ For one leased task:
 from __future__ import annotations
 
 import asyncio
-import threading
-import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -42,9 +40,18 @@ from sads.db.session import write_session
 from sads.db.types import utcnow
 from sads.knowledge.store import knowledge_for_prompt
 from sads.orchestrator.events import EventBus, EventMessage, record_event
+from sads.orchestrator.provider_pause import (
+    WAITING_PREFIX,
+    Pause,
+    current_pause,
+    next_budget_day,
+    note_budget_reached,
+    pause_provider,
+)
 from sads.orchestrator.scheduler import Lease, StageOutcome
 from sads.projects.config import ProjectConfig
 from sads.projects.registry import project_config
+from sads.providers.availability import DEFAULT_WAIT_S, LABELS, PauseReason
 from sads.providers.registry import ProviderRegistry
 from sads.providers.router import Candidate, NoProviderError, Router, RouteRequest
 from sads.providers.runtimes.base import AgentRunRequest, AgentRunResult, AgentRuntime
@@ -64,24 +71,40 @@ RESUMABLE_RUNTIMES = ("claude_code", "sads_agent")
 
 
 class CircuitBreaker:
-    """Pauses a provider after a rate-limit, quota or outage (per process)."""
+    """Pauses a provider after a credit, usage, rate-limit, outage or network problem.
 
-    def __init__(self) -> None:
-        self._until: dict[str, float] = {}
-        self._lock = threading.Lock()
+    The pause is stored as an event (``sads.orchestrator.provider_pause``), so the API,
+    the dashboard, ``sads doctor`` and a restarted scheduler all see it."""
 
-    def pause(self, provider_id: str, seconds: float) -> None:
-        with self._lock:
-            self._until[provider_id] = max(
-                self._until.get(provider_id, 0.0), time.monotonic() + seconds
-            )
+    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+        self.sf = session_factory
+
+    def pause(
+        self,
+        provider_id: str,
+        seconds: float,
+        reason: PauseReason = PauseReason.OUTAGE,
+        detail: str = "",
+    ) -> Pause:
+        with write_session(self.sf) as s:
+            pause = pause_provider(s, provider_id, reason, seconds, detail)
+            s.commit()
+            return pause
+
+    def current(self, provider_id: str) -> Pause | None:
+        with self.sf() as s:
+            return current_pause(s, provider_id)
 
     def remaining(self, provider_id: str) -> float:
-        with self._lock:
-            return max(0.0, self._until.get(provider_id, 0.0) - time.monotonic())
+        pause = self.current(provider_id)
+        return pause.remaining(utcnow()) if pause else 0.0
 
     def is_paused(self, provider_id: str) -> bool:
-        return self.remaining(provider_id) > 0
+        return self.current(provider_id) is not None
+
+    def why(self, provider_id: str) -> str | None:
+        pause = self.current(provider_id)
+        return pause.describe() if pause else None
 
 
 @dataclass
@@ -90,18 +113,19 @@ class AgentServices:
     session_factory: sessionmaker[Session]
     registry: ProviderRegistry
     worktrees: WorktreeManager
-    breaker: CircuitBreaker = field(default_factory=CircuitBreaker)
     bus: EventBus | None = None
     integration: IntegrationManager = field(init=False)
+    breaker: CircuitBreaker = field(init=False)
 
     def __post_init__(self) -> None:
         self.integration = IntegrationManager(self.worktrees, self.settings.home / "locks")
+        self.breaker = CircuitBreaker(self.session_factory)
 
     def router(self) -> Router:
         return Router(
             self.registry,
             spent_today=self._spent_today,
-            is_paused=self.breaker.is_paused,
+            is_paused=self.breaker.why,
             is_verified=self._verified,
         )
 
@@ -304,15 +328,7 @@ class AgentStage:
                     )
                 )
             except NoProviderError as exc:
-                paused = [
-                    p.split("/")[0] for p, why in exc.rejected.items() if why.startswith("paused")
-                ]
-                if paused:
-                    wait = (
-                        max(services.breaker.remaining(p) for p in paused) or PAUSE_ON_TRANSIENT_S
-                    )
-                    return StageOutcome.transient(str(exc), wait)
-                return StageOutcome.fail(str(exc))
+                return wait_for_providers(services, exc) or StageOutcome.fail(str(exc))
             candidate = decision.best
             resume_from = _resumable_run(s, task.id, decision.candidates)
             if resume_from is not None:
@@ -524,11 +540,7 @@ class AgentStage:
             s.commit()
 
         if result.transient:
-            services.breaker.pause(prepared.candidate.provider_id, PAUSE_ON_TRANSIENT_S)
-            return StageOutcome.transient(
-                f"provider {prepared.candidate.ref} unavailable: {result.error}",
-                PAUSE_ON_TRANSIENT_S,
-            )
+            return pause_for(services, prepared.candidate, result)
         if not result.ok:
             return StageOutcome.fail(result.error or "the agent reported a failure")
         if markers:
@@ -660,3 +672,37 @@ def _resumable_run(session: Session, task_id: str, candidates: list[Candidate]) 
         return None
     refs = {c.ref for c in candidates}
     return last if f"{last.provider_id}/{last.model}" in refs else None
+
+
+def pause_for(
+    services: AgentServices, candidate: Candidate, result: AgentRunResult
+) -> StageOutcome:
+    """Pause the provider that reported a problem that is not the task's fault, and make
+    the task wait for it without spending one of its attempts."""
+    found = result.pause
+    reason = found.reason if found else PauseReason.OUTAGE
+    wait = found.wait_s if found else DEFAULT_WAIT_S[reason]
+    pause = services.breaker.pause(candidate.provider_id, wait, reason, result.error)
+    return StageOutcome.transient(
+        f"{WAITING_PREFIX} {candidate.provider_id}: {LABELS[reason]}; {result.error}",
+        max(pause.remaining(utcnow()), 1.0),
+    )
+
+
+def wait_for_providers(services: AgentServices, exc: NoProviderError) -> StageOutcome | None:
+    """When the only providers able to do the work are paused or over their daily budget,
+    wait for the earliest one to come back instead of failing the task."""
+    waits: list[float] = []
+    now = utcnow()
+    for ref, why in exc.rejected.items():
+        provider_id = ref.split("/")[0]
+        if why.startswith("paused"):
+            waits.append(services.breaker.remaining(provider_id) or PAUSE_ON_TRANSIENT_S)
+        elif why.startswith("daily budget"):
+            with write_session(services.session_factory) as s:
+                note_budget_reached(s, provider_id, why)
+                s.commit()
+            waits.append((next_budget_day(now) - now).total_seconds() + 60.0)
+    if not waits:
+        return None
+    return StageOutcome.transient(f"{WAITING_PREFIX}s: {exc}", min(waits))

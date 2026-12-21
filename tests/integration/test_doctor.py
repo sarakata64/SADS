@@ -17,7 +17,9 @@ from sads.ops.doctor import (
     check_services,
     check_work,
 )
+from sads.orchestrator.provider_pause import pause_provider
 from sads.orchestrator.state_machine import transition
+from sads.providers.availability import PauseReason
 from tests.conftest import make_git_repo, make_task
 
 NOW = datetime(2026, 12, 20, 15, 0, tzinfo=UTC)
@@ -168,3 +170,19 @@ def test_installation_and_url(settings: Settings) -> None:
     assert api_base_url(settings.model_copy(update={"api_host": "0.0.0.0"}), 9000) == (  # noqa: S104
         "http://127.0.0.1:9000"
     )
+
+
+def test_a_paused_provider_says_why_and_how_to_resume(settings: Settings, session: Session) -> None:
+    write_providers(settings)
+    for model in ("sonnet", "haiku"):
+        session.add(ProviderVerification(provider_id="claude", model=model, ok=True, checks={}))
+    pause_provider(session, "claude", PauseReason.CREDIT, 900, "credit balance is too low", now=NOW)
+    session.commit()
+    findings = check_providers(settings, session, which=lambda c: c, now=NOW)
+    assert levels(findings)["paused:claude"] is Level.WARN
+    [paused] = [f for f in findings if f.area == "paused:claude"]
+    assert "no credit or quota left" in paused.message
+    assert paused.hint == "top up the account, then 'sads provider resume claude'"
+    # Past its end the pause is over: nothing to report.
+    later = check_providers(settings, session, which=lambda c: c, now=NOW + timedelta(hours=1))
+    assert "paused:claude" not in levels(later)

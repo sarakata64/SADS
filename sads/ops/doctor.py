@@ -23,6 +23,8 @@ from sads.core.enums import ApprovalStatus, MissionStatus, ProjectStatus, TaskSt
 from sads.core.settings import Settings
 from sads.db.models import Approval, Mission, Project, ProviderVerification, Run, Task
 from sads.db.types import utcnow
+from sads.orchestrator.provider_pause import current_pause
+from sads.providers.availability import PauseReason
 
 STUCK_AFTER = timedelta(hours=2)
 BUDGET_WARN_RATIO = 0.8
@@ -138,6 +140,21 @@ def check_providers(
             out.append(Finding(f"provider:{pid}", Level.OK, "every model verified"))
         if spec.daily_budget_usd is not None:
             out.append(_budget(session, pid, spec.daily_budget_usd, now or utcnow()))
+        pause = current_pause(session, pid, now or utcnow())
+        if pause is not None:
+            fix = (
+                f"top up the account, then 'sads provider resume {pid}'"
+                if pause.reason is PauseReason.CREDIT
+                else f"wait, or 'sads provider resume {pid}' to try now"
+            )
+            out.append(
+                Finding(
+                    f"paused:{pid}",
+                    Level.WARN,
+                    f"paused: {pause.describe()}; its tasks wait without losing attempts",
+                    fix,
+                )
+            )
     return out
 
 

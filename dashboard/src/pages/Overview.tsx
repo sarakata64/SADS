@@ -3,6 +3,8 @@ import { api } from "../api";
 import { RunTimeline, StateBar, usd, useNow } from "../charts";
 import { describeEvent, eventTime } from "../events";
 import { useI18n } from "../i18n";
+import { ActivityBars, CountUp, Sparkline, hourly } from "../motion";
+import { PausedProviders } from "../pauses";
 import { Badge, Loading, Section, useData, useLive } from "../ui";
 
 const WINDOWS = [15, 60, 360, 1440]; // minutes
@@ -13,9 +15,9 @@ export function Overview() {
   const tasks = useData(() => api.tasks(), []);
   const missions = useData(() => api.missions(), []);
   const pending = useData(() => api.approvals("pending"), []);
-  const runs = useData(() => api.runs({ limit: 200 }), []);
-  const costs = useData(() => api.costs(1), []);
-  const providers = useData(() => api.providers(), [], false);
+  const runs = useData(() => api.runs({ limit: 500 }), []);
+  const costs = useData(() => api.costs(7), []);
+  const providers = useData(() => api.providers(), []);
   const [minutes, setMinutes] = useState(60);
   const { recent } = useLive();
   const history = useData(() => api.latestEvents(25), []);
@@ -34,6 +36,14 @@ export function Overview() {
   const today = new Date().toISOString().slice(0, 10);
   const spent = (costs.data?.rows ?? []).filter((r) => r.day === today).reduce((sum, r) => sum + r.cost_usd, 0);
   const budget = (providers.data ?? []).reduce((sum, p) => sum + (p.daily_budget_usd ?? 0), 0);
+  // Trends under the figures: runs per hour (24 h), tasks finished and money spent per day (7 days).
+  const buckets = hourly(runs.data ?? [], now);
+  const runsPerHour = buckets.map((b) => b.succeeded + b.failed + b.running);
+  const days = [...Array(7).keys()].map((i) => new Date(Date.now() - (6 - i) * 86_400_000).toISOString().slice(0, 10));
+  const spentPerDay = days.map((d) => (costs.data?.rows ?? []).filter((r) => r.day === d).reduce((sum, r) => sum + r.cost_usd, 0));
+  const donePerDay = days.map(
+    (d) => (tasks.data ?? []).filter((x) => x.state === "done" && x.updated_at.slice(0, 10) === d).length,
+  );
 
   const taskTitles = new Map((tasks.data ?? []).map((x) => [x.id, x.title]));
   const missionTitles = new Map(
@@ -42,20 +52,34 @@ export function Overview() {
 
   return (
     <div className="stack">
+      <PausedProviders providers={providers.data ?? []} onResumed={providers.reload} />
       <div className="kpis">
-        <Kpi label={t("kpi.working")} live={working.length > 0} testId="kpi-working">
-          {working.length}
+        <Kpi
+          label={t("kpi.working")}
+          live={working.length > 0}
+          testId="kpi-working"
+          trend={<Sparkline values={runsPerHour} label={t("kpi.trendRuns")} />}
+        >
+          <CountUp value={working.length} />
         </Kpi>
-        <Kpi label={t("kpi.done")} sub={total ? t("kpi.ofTotal", { total }) : undefined}>
-          {done}
+        <Kpi
+          label={t("kpi.done")}
+          sub={total ? t("kpi.ofTotal", { total }) : undefined}
+          trend={<Sparkline values={donePerDay} label={t("kpi.trendDone")} />}
+        >
+          <CountUp value={done} />
         </Kpi>
         <Kpi label={t("overview.pending")} tone={pending.data?.length ? "attention" : undefined}>
           <a href="#/approvals" data-testid="pending-count">
             {pending.data?.length ?? "…"}
           </a>
         </Kpi>
-        <Kpi label={t("kpi.spentToday")} sub={budget ? t("kpi.ofBudget", { budget: usd(budget) }) : undefined}>
-          {usd(spent)}
+        <Kpi
+          label={t("kpi.spentToday")}
+          sub={budget ? t("kpi.ofBudget", { budget: usd(budget) }) : undefined}
+          trend={<Sparkline values={spentPerDay} label={t("kpi.trendSpent")} />}
+        >
+          <CountUp value={spent} format={usd} />
         </Kpi>
       </div>
 
@@ -98,6 +122,10 @@ export function Overview() {
           now={now}
           titleOf={(r) => (r.task_id && taskTitles.get(r.task_id)) || r.purpose}
         />
+      </Section>
+
+      <Section title={t("activity.title")}>
+        <ActivityBars buckets={buckets} />
       </Section>
 
       <div className="split">
@@ -161,12 +189,13 @@ export function Overview() {
   );
 }
 
-function Kpi({ label, sub, tone, live, testId, children }: {
+function Kpi({ label, sub, tone, live, testId, trend, children }: {
   label: string;
   sub?: string;
   tone?: "attention";
   live?: boolean;
   testId?: string;
+  trend?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -177,6 +206,7 @@ function Kpi({ label, sub, tone, live, testId, children }: {
       </span>
       <span className="kpi-value">{children}</span>
       {sub ? <span className="kpi-sub muted">{sub}</span> : null}
+      {trend}
     </div>
   );
 }

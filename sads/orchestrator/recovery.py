@@ -1,9 +1,13 @@
 """Crash recovery: reclaim work whose owner died or whose lease expired.
 
 Rules:
-* A ``RUNNING`` task (an agent was working) becomes ``INTERRUPTED``, then is retried
-  if attempts remain or handed to a human otherwise. The next dispatch resumes the
-  interrupted session when the runtime supports it.
+* A ``RUNNING`` task (an agent was working) becomes ``INTERRUPTED``, then is retried.
+  An interruption (a restart, a crash, the machine asleep) is not the task's fault, so
+  it gives the attempt back, up to ``FREE_INTERRUPTIONS`` times per task; past that the
+  attempt counts, so a task that brings its scheduler down cannot loop forever. The
+  next dispatch resumes the interrupted session when the runtime supports it.
+* Work this very process is still doing is never reclaimed, even when its lease
+  expired while the machine was asleep: its heartbeat renews the lease on wake-up.
 * An agent process that outlived its scheduler is stopped, but only if its pid *and*
   start time match the ones SADS recorded when it started it.
 * A task leased in an idempotent stage (``GATING``, ``REVIEW``, ``INTEGRATING``) keeps
@@ -18,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 import psutil
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from sads.core.enums import RunOutcome, TaskState
@@ -30,6 +34,7 @@ from sads.orchestrator.state_machine import transition
 from sads.orchestrator.workers import is_known_dead
 
 RECOVERY_ACTOR = "sads:recovery"
+FREE_INTERRUPTIONS = 3
 
 
 @dataclass
@@ -49,6 +54,7 @@ def recover(
     *,
     now: datetime | None = None,
     owner_is_dead: Callable[[str], bool] = is_known_dead,
+    still_working: Callable[[Task], bool] = lambda _task: False,
 ) -> RecoveryReport:
     now = now or utcnow()
     report = RecoveryReport()
@@ -57,7 +63,7 @@ def recover(
         owner = task.lease_owner or ""
         expired = task.lease_expires_at is not None and task.lease_expires_at <= now
         dead = owner_is_dead(owner)
-        if not (expired or dead):
+        if not (expired or dead) or (not dead and still_working(task)):
             continue
         why = "lease owner process is gone" if dead else "lease expired"
         task.lease_owner = None
@@ -65,6 +71,13 @@ def recover(
         if task.state is TaskState.RUNNING:
             transition(session, task, TaskState.INTERRUPTED, actor=RECOVERY_ACTOR, reason=why)
             task.last_error = f"interrupted: {why}"
+            earlier = session.scalar(
+                select(func.count())
+                .select_from(Run)
+                .where(Run.task_id == task.id, Run.outcome == RunOutcome.INTERRUPTED)
+            )
+            if (earlier or 0) < FREE_INTERRUPTIONS:
+                task.attempt = max(task.attempt - 1, 0)  # not the task's fault
             if task.attempt < task.max_attempts:
                 task.retry_at = now
                 transition(session, task, TaskState.RETRY_WAIT, actor=RECOVERY_ACTOR, reason=why)

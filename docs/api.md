@@ -83,7 +83,8 @@ Binding to anything other than a loopback address needs `sads serve --allow-remo
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/providers` | Declared providers, models, verification status |
+| GET | `/providers` | Declared providers, models, verification status, and `paused` (reason, until, detail) when SADS is not using a provider right now |
+| POST | `/providers/{id}/resume` | End a provider's pause now; returns `{"woken": n}`, the tasks that were waiting for it |
 | GET | `/roles` | Roles a plan can use (name, title, description, read-only) |
 | POST | `/providers/{id}/models/{model}/test` | Live check of one model |
 | GET | `/knowledge?project=`, `/knowledge/search?q=&project=`, `/knowledge/{id}` | Read, scoped to global plus that project |

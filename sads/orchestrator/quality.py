@@ -33,10 +33,11 @@ from sads.db.session import write_session
 from sads.db.types import utcnow
 from sads.orchestrator.delivery import DeliveryError, mission_gates
 from sads.orchestrator.dispatch import (
-    PAUSE_ON_TRANSIENT_S,
     AgentServices,
     build_system_prompt,
+    pause_for,
     required_capabilities,
+    wait_for_providers,
 )
 from sads.orchestrator.events import record_event
 from sads.orchestrator.planner import extract_json
@@ -297,7 +298,8 @@ class ReviewStage:
                     )
                 )
             except NoProviderError as exc:
-                return StageOutcome.fail(f"no reviewer available: {exc}")
+                waiting = wait_for_providers(self.services, exc)
+                return waiting or StageOutcome.fail(f"no reviewer available: {exc}")
             candidate, independent = pick_reviewer(decision.candidates, authors)
             base_ref = (mission.integration_branch if mission else None) or project.default_branch
             worktree, head = task.worktree_path, task.head_commit
@@ -396,10 +398,7 @@ class ReviewStage:
         self._close(plan, result, error, outcome, review)
 
         if result.transient:
-            self.services.breaker.pause(plan.candidate.provider_id, PAUSE_ON_TRANSIENT_S)
-            return StageOutcome.transient(
-                f"reviewer {plan.candidate.ref} unavailable: {result.error}", PAUSE_ON_TRANSIENT_S
-            )
+            return pause_for(self.services, plan.candidate, result)
         if review is None:
             return StageOutcome.fail(error)
         if not review.approved:

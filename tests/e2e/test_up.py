@@ -6,6 +6,7 @@ commands print is exchanged over HTTP exactly as the dashboard does.
 
 from __future__ import annotations
 
+import contextlib
 import re
 import subprocess
 import sys
@@ -114,3 +115,30 @@ def test_up_in_the_background_writes_a_log_and_down_stops_it(sads: Sads, tmp_pat
     assert not [p for p in alive if p.status() != psutil.STATUS_ZOMBIE]
     assert "no 'sads up' is running" in sads.cli("down").stdout
     assert not (sads.home / "up.pid").exists()
+
+
+def test_up_starts_the_scheduler_again_when_it_dies(sads: Sads) -> None:
+    sads.env["SADS_API_PORT"] = str(free_port())
+    up = sads.start("up-supervised", "-m", "sads.cli", "up", "--no-browser")
+    wait_for("the sign-in link", lambda: LINK.search(up.output()), 180, up)
+
+    def schedulers() -> list[psutil.Process]:
+        found = []
+        for p in up.tree()[1:]:
+            with contextlib.suppress(psutil.Error):
+                if "run" in p.cmdline():
+                    found.append(p)
+        return found
+
+    first = wait_for("the scheduler process", schedulers, 60, up)
+    for p in first:
+        with contextlib.suppress(psutil.Error):
+            p.kill()
+    wait_for("the restart message", lambda: "starting it again" in up.output(), 60, up)
+    again = wait_for(
+        "a new scheduler process",
+        lambda: [p for p in schedulers() if p.pid not in {q.pid for q in first}],
+        60,
+        up,
+    )
+    assert again

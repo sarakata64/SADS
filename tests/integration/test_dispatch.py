@@ -13,8 +13,11 @@ from sqlalchemy.orm import Session, sessionmaker
 from sads.core.enums import Classification, RunOutcome, TaskState
 from sads.core.settings import Settings
 from sads.db.models import AuditEvent, Event, Project, Run, Task
+from sads.db.session import write_session
+from sads.db.types import utcnow
 from sads.orchestrator.dispatch import AgentServices, AgentStage, CircuitBreaker
 from sads.orchestrator.missions import TaskPlan, approve_plan, attach_plan, create_mission
+from sads.orchestrator.provider_pause import resume_provider
 from sads.orchestrator.scheduler import Scheduler, SchedulerConfig
 from sads.projects.config import GateSpec, ProjectConfig
 from sads.providers.registry import ProviderRegistry
@@ -217,17 +220,82 @@ async def test_rate_limit_pauses_provider_without_consuming_attempts(
         t = s.get_one(Task, task.id)
         assert t.state is TaskState.RETRY_WAIT
         assert t.attempt == 0 and t.retry_at is not None
-        assert "unavailable" in (t.last_error or "")
+        assert (t.last_error or "").startswith("waiting for provider fake: rate limited")
     assert svc.breaker.is_paused("fake")
 
 
-def test_circuit_breaker() -> None:
-    breaker = CircuitBreaker()
+async def test_no_credit_left_pauses_the_provider_and_resuming_wakes_the_tasks(
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    session: Session,
+    demo: Project,
+) -> None:
+    first = start(session, demo, "backend-engineer", max_attempts=1)
+    second = start(session, demo, "backend-engineer", max_attempts=1)
+    llm = ScriptedLLM(
+        [], status=400, message="Your credit balance is too low to access the Anthropic API."
+    )
+    svc = services(settings, session_factory, llm)
+    await run_once(svc)
+
+    with session_factory() as s:
+        for task_id in (first.id, second.id):
+            t = s.get_one(Task, task_id)
+            assert t.state is TaskState.RETRY_WAIT
+            assert t.attempt == 0  # not the task's fault: its only attempt is kept
+            assert "no credit or quota left" in (t.last_error or "")
+        pauses = s.scalars(select(Event).where(Event.topic == "provider.paused")).all()
+        assert [e.payload["reason"] for e in pauses] == ["credit"]  # one event, not one per task
+    # The second task never reached the provider: routing already saw the pause.
+    assert len(llm.requests) == 1
+    assert svc.breaker.why("fake") is not None
+
+    # The account is topped up; someone resumes the provider.
+    with write_session(session_factory) as s:
+        assert resume_provider(s, "fake", actor="user:test") == 2
+        s.commit()
+    assert not svc.breaker.is_paused("fake")
+    with session_factory() as s:
+        assert {s.get_one(Task, t.id).state for t in (first, second)} == {TaskState.READY}
+
+
+async def test_a_reached_daily_budget_makes_tasks_wait_for_the_next_day(
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    session: Session,
+    demo: Project,
+) -> None:
+    task = start(session, demo, "backend-engineer", max_attempts=1)
+    llm = ScriptedLLM([])
+    svc = AgentServices(
+        settings=settings,
+        session_factory=session_factory,
+        registry=ProviderRegistry(
+            fake_provider_file(daily_budget_usd=0.0), transport=llm.transport
+        ),
+        worktrees=WorktreeManager(settings.worktrees_dir),
+    )
+    await run_once(svc)
+    await run_once(svc)
+    with session_factory() as s:
+        t = s.get_one(Task, task.id)
+        assert t.state is TaskState.RETRY_WAIT and t.attempt == 0
+        assert "daily budget" in (t.last_error or "")
+        assert t.retry_at is not None and t.retry_at > utcnow() and t.retry_at.hour == 0
+        reached = s.scalars(select(Event).where(Event.topic == "budget.reached")).all()
+        assert len(reached) == 1  # once per provider and day
+    assert llm.requests == []
+
+
+def test_circuit_breaker(session_factory: sessionmaker[Session]) -> None:
+    breaker = CircuitBreaker(session_factory)
     assert not breaker.is_paused("p")
     breaker.pause("p", 60)
     assert breaker.is_paused("p") and 0 < breaker.remaining("p") <= 60
     breaker.pause("p", 1)  # a shorter pause never shortens an existing one
     assert breaker.remaining("p") > 1
+    # Another process (the API, a restarted scheduler) sees the same pause.
+    assert CircuitBreaker(session_factory).is_paused("p")
 
 
 async def test_external_cli_read_only_role_cannot_change_anything(

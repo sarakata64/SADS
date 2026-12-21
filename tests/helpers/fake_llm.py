@@ -20,16 +20,19 @@ Turn = tuple[str, Any]
 
 
 class ScriptedLLM:
-    def __init__(self, turns: list[Turn], *, status: int = 200) -> None:
+    def __init__(
+        self, turns: list[Turn], *, status: int = 200, message: str = "scripted failure"
+    ) -> None:
         self.turns = list(turns)
         self.requests: list[dict[str, Any]] = []
         self.status = status
+        self.message = message
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
         self.requests.append(body)
         if self.status != 200:
-            return httpx.Response(self.status, json={"error": {"message": "scripted failure"}})
+            return httpx.Response(self.status, json={"error": {"message": self.message}})
         if not self.turns:
             return httpx.Response(500, json={"error": "script exhausted"})
         kind, value = self.turns.pop(0)
@@ -63,7 +66,10 @@ class ScriptedLLM:
 
 
 def fake_provider_file(
-    *, location: DataLocation = DataLocation.LOCAL, provider_id: str = "fake"
+    *,
+    location: DataLocation = DataLocation.LOCAL,
+    provider_id: str = "fake",
+    daily_budget_usd: float | None = None,
 ) -> ProvidersFile:
     return ProvidersFile(
         providers={
@@ -72,6 +78,7 @@ def fake_provider_file(
                 base_url="http://llm.test/v1",
                 data_location=location,
                 max_retries=0,
+                daily_budget_usd=daily_budget_usd,
                 models={
                     "m1": ModelSpec(
                         capabilities=[Capability.TOOL_USE, Capability.STRUCTURED_OUTPUT],

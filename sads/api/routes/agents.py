@@ -9,12 +9,13 @@ from typing import Any
 from fastapi import APIRouter, status
 from sqlalchemy import select
 
-from sads.api.deps import AppContext, Ctx, ReadSession
+from sads.api.deps import AppContext, Ctx, ReadSession, WriteSession
 from sads.core.enums import MissionStatus
 from sads.core.errors import NotFoundError, SADSError
 from sads.db.models import Mission, ProviderVerification
 from sads.db.session import write_session
 from sads.orchestrator.dispatch import AgentServices, create_agent_services, record_probe
+from sads.orchestrator.provider_pause import pauses, resume_provider
 from sads.providers.config import load_providers
 from sads.providers.registry import ProviderRegistry
 
@@ -54,6 +55,7 @@ def list_providers(ctx: Ctx, session: ReadSession) -> list[dict[str, Any]]:
         select(ProviderVerification).order_by(ProviderVerification.created_at)
     ):
         latest[(row.provider_id, row.model)] = row.ok
+    paused = pauses(session, list(registry.config.providers))
     out = []
     for pid, spec in registry.config.providers.items():
         out.append(
@@ -65,6 +67,8 @@ def list_providers(ctx: Ctx, session: ReadSession) -> list[dict[str, Any]]:
                 "description": spec.description,
                 "has_api_key": spec.api_key is not None,  # the reference itself is not exposed
                 "daily_budget_usd": spec.daily_budget_usd,
+                # Why SADS is not using it right now (no credit, usage limit...), or None.
+                "paused": paused.get(pid),
                 "models": [
                     {
                         "name": model,
@@ -95,6 +99,16 @@ async def test_provider(provider_id: str, model: str, ctx: Ctx) -> dict[str, Any
 
     await asyncio.to_thread(store)
     return {"ok": result.ok, "checks": result.checks, "duration_s": round(result.duration_s, 2)}
+
+
+@router.post("/providers/{provider_id}/resume", tags=["providers"])
+def resume(provider_id: str, ctx: Ctx, session: WriteSession) -> dict[str, int]:
+    """End a provider's pause now (for example once its account is topped up) and wake
+    the tasks that were waiting for it."""
+    _registry(ctx).spec(provider_id)  # 404 for an unknown provider
+    woken = resume_provider(session, provider_id, actor=ctx.settings.human_actor)
+    session.commit()
+    return {"woken": woken}
 
 
 @router.post(

@@ -258,6 +258,30 @@ async def test_rate_limit_exhausts_retries() -> None:
     assert info.value.transient and len(rec.requests) == 3
 
 
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (402, "Payment Required"),
+        (400, '{"error":{"message":"Your credit balance is too low to access the API."}}'),
+        (
+            429,
+            '{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}',
+        ),
+    ],
+)
+async def test_no_credit_left_is_not_retried_and_pauses_the_provider(
+    status: int, body: str
+) -> None:
+    rec = Recorder([httpx.Response(status, text=body) for _ in range(3)])
+    adapter = make(OpenAICompatAdapter, "openai_compat", rec, base_url="http://x.test")
+    with pytest.raises(ProviderError) as info:
+        await adapter.complete("m", [ChatMessage("user", "ping")])
+    assert info.value.kind is ErrorKind.CREDIT
+    assert len(rec.requests) == 1  # retrying cannot help: a person must top the account up
+    pause = info.value.pause
+    assert pause is not None and pause.reason.value == "credit"
+
+
 async def test_protocol_errors() -> None:
     rec = Recorder([httpx.Response(200, text="<html>"), httpx.Response(200, json={"x": 1})])
     adapter = make(OpenAICompatAdapter, "openai_compat", rec, base_url="http://x.test")

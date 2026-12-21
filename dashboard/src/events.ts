@@ -68,6 +68,15 @@ export function describeEvent(
       const vars = { provider: str(p.provider), model: str(p.model) };
       return { text: t(ok ? "ev.providerOk" : "ev.providerFailed", vars), tone: ok ? "done" : "attention" };
     }
+    case "provider.paused":
+      return {
+        text: t("ev.providerPaused", { provider: str(p.provider_id), why: t(`pause.short.${str(p.reason) || "outage"}` as MessageKey) }),
+        tone: "attention",
+      };
+    case "provider.resumed":
+      return { text: t("ev.providerResumed", { provider: str(p.provider_id) }), tone: "done" };
+    case "budget.reached":
+      return { text: t("ev.budgetReached", { provider: str(p.provider_id) }), tone: "attention" };
     case "project.registered":
       return { text: t("ev.projectRegistered", { name: str(p.name) || str(p.project_id) }), tone: "neutral" };
     case "project.config_changed":

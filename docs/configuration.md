@@ -296,7 +296,9 @@ The Markdown body is added to the system prompt of every role that lists the ski
 | Command | Options |
 |---|---|
 | `sads init` | none. Creates `SADS_HOME`, migrates the database, creates the token, indexes global knowledge. Safe to re-run |
-| `sads up` | `--no-browser`, `--port`, `--max-concurrency N`, `--no-scheduler`, `--log-file file` (all output to a file). Starts only what is not running yet |
+| `sads up` | `--no-browser`, `--port`, `--max-concurrency N`, `--no-scheduler`, `--log-file file` (all output to a file). Starts only what is not running yet, then keeps it running: a service that stops is started again (it gives up after 6 stops in 10 minutes) |
+| `sads project check [path]` | `--gate NAME` (repeatable; default: every mandatory gate), `--base REF` (what the secret scan compares with; default: where the branch left the default branch). Runs the secret scan and the gates as SADS does, in declared order, on the current checkout. Exit code 0 when all pass, 1 otherwise, 2 for a configuration error. Needs no SADS database: usable in CI |
+| `sads provider resume <id>` | Ends a provider's pause now (for example once its account is topped up) and wakes the tasks waiting for it |
 | `sads open` | `--print` (print the one-time sign-in link instead of opening it) |
 | `sads serve` | `--host`, `--port` (defaults: `SADS_API_HOST`, `SADS_API_PORT`), `--allow-remote` (required for a non-loopback address) |
 | `sads run` | `--max-concurrency N` (default `SADS_MAX_CONCURRENCY`), `--retry-base-seconds S` (default 30: first retry delay, doubled at each attempt, at most 30 minutes) |

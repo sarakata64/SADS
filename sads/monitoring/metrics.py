@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from sads.core.enums import GateStatus, RunOutcome, TaskState
 from sads.db.models import GateResult, ProviderVerification, Run, SchedulerHeartbeat, Task
 from sads.db.types import utcnow
+from sads.orchestrator.provider_pause import current_pause
 
 # A scheduler writes a heartbeat on every maintenance round (about once a second).
 SCHEDULER_STALE_AFTER = timedelta(seconds=60)
@@ -172,7 +173,13 @@ def provider_status(
             else ("last live test passed" if verification.ok else "last live test FAILED")
         )
         ok = (verification is None or verification.ok) and not (failed and not succeeded)
-        out[pid] = ServiceCheck(
-            ok, f"{verified}; last hour: {succeeded} succeeded, {failed} failed runs"
-        )
+        detail = f"{verified}; last hour: {succeeded} succeeded, {failed} failed runs"
+        pause = current_pause(session, pid, now)
+        if pause is not None:
+            ok = False
+            detail = (
+                f"paused: {pause.describe()}; tasks wait for it; "
+                f"'sads provider resume {pid}' ends the pause now; {detail}"
+            )
+        out[pid] = ServiceCheck(ok, detail)
     return out

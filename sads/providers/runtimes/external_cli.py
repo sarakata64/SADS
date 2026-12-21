@@ -10,6 +10,7 @@ Such runs are flagged ``reduced_control`` on their ``run.started`` event.
 from __future__ import annotations
 
 from sads.execution.process import build_env, run_process
+from sads.providers.availability import classify
 from sads.providers.config import ProviderSpec
 from sads.providers.runtimes.base import AgentRunRequest, AgentRunResult, emit
 
@@ -60,16 +61,21 @@ class ExternalCliRuntime:
         )
         ok = proc.ok
         error = ""
+        pause = None
         if not ok:
             error = (
                 "timed out"
                 if proc.timed_out
                 else f"exit code {proc.returncode}: {proc.stderr[-2000:]}"
             )
+            if not proc.timed_out:
+                pause = classify(f"{proc.stderr[-4000:]}\n{proc.stdout[-2000:]}")
         return AgentRunResult(
             ok=ok,
             summary="\n".join(lines[-40:]),
             exit_code=proc.returncode,
             error=error,
+            transient=pause is not None,
+            pause=pause,
             cost_is_estimate=True,
         )

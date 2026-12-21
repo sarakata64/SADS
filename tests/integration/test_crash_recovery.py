@@ -16,7 +16,7 @@ from sads.core.enums import RunOutcome, TaskKind, TaskState
 from sads.core.settings import Settings
 from sads.db.models import Event, Project, Run, Task
 from sads.db.types import utcnow
-from sads.orchestrator.recovery import recover
+from sads.orchestrator.recovery import FREE_INTERRUPTIONS, recover
 from sads.orchestrator.scheduler import Lease, Scheduler, SchedulerConfig, StageOutcome
 from sads.orchestrator.workers import current_worker_id, is_known_dead
 from tests.conftest import make_task
@@ -100,7 +100,8 @@ async def test_killed_worker_task_is_recovered_and_completed(
     with session_factory() as s:
         task = s.get_one(Task, task_id)
         assert task.state is S.GATING
-        assert task.attempt == 2
+        # The crash gave its attempt back: only the run that finished counts.
+        assert task.attempt == 1
 
 
 def test_live_owner_is_not_reclaimed(session: Session, project: Project) -> None:
@@ -145,7 +146,9 @@ def test_idempotent_stage_keeps_state_when_reclaimed(session: Session, project: 
     assert task.lease_owner is None
 
 
-def test_exhausted_task_goes_to_human_after_crash(session: Session, project: Project) -> None:
+def test_an_interruption_on_the_last_attempt_gives_it_back(
+    session: Session, project: Project
+) -> None:
     task = make_task(
         session,
         project,
@@ -156,4 +159,55 @@ def test_exhausted_task_goes_to_human_after_crash(session: Session, project: Pro
         lease_expires_at=utcnow() - timedelta(seconds=1),
     )
     recover(session)
+    assert task.state is S.RETRY_WAIT
+    assert task.attempt == 2
+
+
+def test_a_task_interrupted_again_and_again_goes_to_a_human(
+    session: Session, project: Project
+) -> None:
+    task = make_task(
+        session,
+        project,
+        state=S.RUNNING,
+        attempt=3,
+        max_attempts=3,
+        lease_owner="h|1|1|x",
+        lease_expires_at=utcnow() - timedelta(seconds=1),
+    )
+    for _ in range(FREE_INTERRUPTIONS):  # it already brought its scheduler down this often
+        session.add(
+            Run(
+                task_id=task.id,
+                provider_id="p",
+                model="m",
+                runtime="test",
+                outcome=RunOutcome.INTERRUPTED,
+            )
+        )
+    session.flush()
+    recover(session)
     assert task.state is S.NEEDS_HUMAN
+    assert task.attempt == 3
+
+
+def test_work_this_process_is_still_doing_survives_an_expired_lease(
+    session: Session, project: Project
+) -> None:
+    # The machine slept for longer than the lease: the lease looks expired, but the
+    # agent is still running in this very process and its heartbeat will renew it.
+    me = str(current_worker_id())
+    task = make_task(
+        session,
+        project,
+        state=S.RUNNING,
+        attempt=1,
+        lease_owner=me,
+        lease_expires_at=utcnow() - timedelta(minutes=30),
+    )
+    report = recover(session, still_working=lambda t: t.id == task.id)
+    assert report.interrupted == []
+    assert task.state is S.RUNNING and task.lease_owner == me
+    # Without that knowledge, an expired lease is reclaimed as before.
+    report = recover(session)
+    assert report.interrupted == [task.id]

@@ -62,7 +62,8 @@ class SadsAgentRuntime:
                         usage=usage,
                         cost_usd=cost,
                         error=str(exc),
-                        transient=exc.transient,
+                        transient=exc.pause is not None,
+                        pause=exc.pause,
                         denials=denials,
                         turns=turn - 1,
                     )

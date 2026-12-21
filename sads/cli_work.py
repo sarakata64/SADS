@@ -151,6 +151,50 @@ def project_init(
     typer.echo(f'next: sads mission create {project.name} "<your goal>"')
 
 
+@project_app.command("check")
+def project_check(
+    path: Annotated[Path, typer.Argument(help="The repository (default: here).")] = Path("."),
+    gate: Annotated[
+        list[str] | None,
+        typer.Option("--gate", help="Run only this gate (repeatable). Default: all mandatory."),
+    ] = None,
+    base: Annotated[
+        str | None,
+        typer.Option(help="Commit the secret scan compares with (default: the fork point)."),
+    ] = None,
+) -> None:
+    """Run the project's gates as SADS does: for your own changes, or in CI. Exit code 1
+    when any gate does not pass. Needs no SADS database."""
+    import asyncio
+
+    from sads.quality.check import check_repo
+    from sads.quality.gates import tail
+
+    repo = path.resolve()
+    if not repo.is_dir():
+        typer.echo(f"error: {repo} is not a folder", err=True)
+        raise typer.Exit(code=2)
+    logs = Settings().logs_dir
+    try:
+        report = asyncio.run(check_repo(repo, logs, only=gate, base=base))
+    except SADSError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo(f"project {report.project}: commit {report.commit[:12]}, base {report.base[:12]}")
+    for o in report.outcomes:
+        mark = "passed" if o.passed else o.status.value.upper()
+        code = "" if o.exit_code in (None, 0) else f"  exit {o.exit_code}"
+        typer.echo(f"  {mark:<8} {o.gate:<20} {o.duration_s:>7.1f} s{code}")
+    for o in report.outcomes:
+        if not o.passed:
+            typer.echo(f"\n--- {o.gate}: {o.detail or o.command} ---\n{tail(o.log_path)}")
+    passed = sum(o.passed for o in report.outcomes)
+    failed = len(report.outcomes) - passed
+    typer.echo(f"\n{passed} passed, {failed} not passed; logs in {logs / 'gates'}")
+    if failed:
+        raise typer.Exit(code=1)
+
+
 @project_app.command("list")
 def project_list() -> None:
     with _db() as (session, _):

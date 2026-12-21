@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from sads.providers.availability import Unavailable
 from sads.providers.types import Usage
 from sads.security.policy import RunPolicy
 
@@ -47,6 +48,7 @@ class AgentRunResult:
     exit_code: int | None = None
     error: str = ""
     transient: bool = False  # rate limit / quota / outage: pause the provider, keep attempts
+    pause: Unavailable | None = None  # why and how long, when transient
     denials: list[str] = field(default_factory=list)
     turns: int = 0
     structured: dict[str, Any] | None = None

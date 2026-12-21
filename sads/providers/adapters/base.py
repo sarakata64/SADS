@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from sads.providers.availability import PauseReason, classify
 from sads.providers.config import ProviderSpec, resolve_secret
 from sads.providers.types import (
     ChatMessage,
@@ -111,6 +112,9 @@ class CompletionAdapter(ABC):
         if status >= 400:
             text = response.text[:2000]
             retry_after = _retry_after(response)
+            found = classify(text)
+            if status == 402 or (found is not None and found.reason is PauseReason.CREDIT):
+                raise ProviderError(ErrorKind.CREDIT, f"HTTP {status}: {text}")
             if status in (401, 403):
                 raise ProviderError(ErrorKind.AUTH, f"HTTP {status}: {text}")
             if status == 429:
