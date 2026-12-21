@@ -84,6 +84,11 @@ Binding to anything other than a loopback address needs `sads serve --allow-remo
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/providers` | Declared providers, models, verification status, and `paused` (reason, until, detail) when SADS is not using a provider right now |
+| PATCH | `/providers/{id}` | `{"enabled": bool, "daily_budget_usd": number or null}` (either key): changes `providers.yaml` in place |
+| GET | `/scheduler` | Running or not, paused or not (by whom, since when), concurrency, the scheduler processes seen in the last 24 hours |
+| POST | `/scheduler/pause`, `/scheduler/resume` | Start no new task / start them again; work in progress is never stopped |
+| PUT | `/scheduler/concurrency` | `{"value": 1..16}` or `{"value": null}` for the default |
+| POST | `/scheduler/start` | Start a scheduler next to the API when none is running (409 otherwise) |
 | POST | `/providers/{id}/resume` | End a provider's pause now; returns `{"woken": n}`, the tasks that were waiting for it |
 | GET | `/roles` | Roles a plan can use (name, title, description, read-only) |
 | POST | `/providers/{id}/models/{model}/test` | Live check of one model |

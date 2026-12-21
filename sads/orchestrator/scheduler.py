@@ -39,6 +39,7 @@ from sads.db.models import Mission, Project, SchedulerHeartbeat, Task, TaskDepen
 from sads.db.session import write_session
 from sads.db.types import utcnow
 from sads.knowledge.store import capture_lesson
+from sads.orchestrator.control import scheduling_wish
 from sads.orchestrator.missions import refresh_mission_status
 from sads.orchestrator.recovery import recover
 from sads.orchestrator.state_machine import TERMINAL, transition
@@ -110,6 +111,9 @@ class Scheduler:
         self.worker_id = worker_id or str(current_worker_id())
         self.clock = clock
         self._running: dict[str, asyncio.Task[None]] = {}
+        # What a person asked for (sads.orchestrator.control), read on every tick.
+        self.paused = False
+        self.limit = self.config.max_concurrency
 
     # --- public API ------------------------------------------------------------------
 
@@ -132,7 +136,7 @@ class Scheduler:
         """One scheduling round. Returns the number of handlers started."""
         await asyncio.to_thread(self.maintenance)
         started = 0
-        while self.active < self.config.max_concurrency:
+        while not self.paused and self.active < self.limit:
             lease = await asyncio.to_thread(self.acquire)
             if lease is None:
                 break
@@ -164,6 +168,9 @@ class Scheduler:
     def maintenance(self) -> None:
         with write_session(self.sf) as session:
             now = self.clock()
+            wish = scheduling_wish(session)
+            self.paused = wish.paused  # running work goes on; nothing new starts
+            self.limit = wish.concurrency or self.config.max_concurrency
             self._beat(session, now)
             # Never reclaim what this process is still doing: after the machine slept, the
             # lease looks expired, but the heartbeat renews it on the next beat.
@@ -204,7 +211,7 @@ class Scheduler:
                 .select_from(Task)
                 .where(Task.lease_owner.is_not(None), Task.lease_expires_at > now)
             )
-            if (active or 0) >= self.config.max_concurrency:
+            if self.paused or (active or 0) >= self.limit:
                 return None
             per_project = dict(
                 session.execute(

@@ -19,7 +19,17 @@ from sqlalchemy import Engine
 
 from sads import __version__
 from sads.api.deps import AppContext, require_token
-from sads.api.routes import agents, approvals, auth, knowledge, observe, preview, system, work
+from sads.api.routes import (
+    agents,
+    approvals,
+    auth,
+    control,
+    knowledge,
+    observe,
+    preview,
+    system,
+    work,
+)
 from sads.core.errors import (
     ConcurrentModificationError,
     ConfigurationError,
@@ -81,6 +91,7 @@ def create_app(
         system.router,
         work.router,
         agents.router,
+        control.router,
         approvals.router,
         observe.router,
         knowledge.router,

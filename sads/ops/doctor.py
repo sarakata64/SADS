@@ -23,6 +23,7 @@ from sads.core.enums import ApprovalStatus, MissionStatus, ProjectStatus, TaskSt
 from sads.core.settings import Settings
 from sads.db.models import Approval, Mission, Project, ProviderVerification, Run, Task
 from sads.db.types import utcnow
+from sads.orchestrator.control import scheduling_wish
 from sads.orchestrator.provider_pause import current_pause
 from sads.providers.availability import PauseReason
 
@@ -212,7 +213,16 @@ def check_services(
     waiting = session.scalar(
         select(func.count()).select_from(Task).where(Task.state.in_(WAITING_STATES))
     )
-    if sched.ok:
+    if sched.ok and scheduling_wish(session).paused:
+        out.append(
+            Finding(
+                "scheduler",
+                Level.WARN,
+                sched.detail,
+                "sads scheduler resume (or Resume on the dashboard's Overview)",
+            )
+        )
+    elif sched.ok:
         out.append(Finding("scheduler", Level.OK, sched.detail))
     elif waiting:
         out.append(

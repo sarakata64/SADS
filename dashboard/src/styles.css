@@ -260,3 +260,43 @@ a:hover .graph-box, a:focus .graph-box { stroke-width: 2.5; }
   .spark-line { stroke-dashoffset: 0; }
   .kpi { transition: none; }
 }
+/* Scheduler card: a status light, task slots that fill, controls */
+.sched { display: flex; flex-direction: column; gap: 12px; }
+.sched-head { display: flex; align-items: center; gap: 12px; }
+.sched-word { font-size: 17px; }
+.sched-orb { position: relative; width: 14px; height: 14px; border-radius: 50%; flex: none; background: var(--wait); }
+.sched-running .sched-orb { background: var(--ok); }
+.sched-running .sched-orb::after { content: ""; position: absolute; inset: -5px; border-radius: 50%;
+  border: 2px solid var(--ok); opacity: 0; animation: ring 1.8s ease-out infinite; }
+.sched-paused .sched-orb { background: var(--warn); }
+.sched-paused .sched-word { color: var(--warn); }
+.sched-stopped .sched-word { color: var(--bad); }
+@keyframes ring { 0% { transform: scale(0.6); opacity: 0.8; } 100% { transform: scale(1.5); opacity: 0; } }
+.slots { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.slot { width: 22px; height: 10px; border-radius: 3px; background: var(--line); transition: background 0.4s ease; }
+.slot-busy { background: var(--accent); animation: busy 1.6s ease-in-out infinite; }
+@keyframes busy { 50% { opacity: 0.55; } }
+.slots .small { margin-left: 6px; }
+.sched-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.stepper { display: inline-flex; align-items: center; gap: 6px; }
+.stepper .btn { padding: 2px 10px; }
+.stepper output { min-width: 2ch; text-align: center; font-weight: 650; font-variant-numeric: tabular-nums; }
+.linkish { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+.linkish:hover { text-decoration: underline; }
+.sched-workers { font-size: 12.5px; }
+.switch { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; position: relative;
+  color: var(--text); font-size: 13px; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch-track { width: 34px; height: 20px; border-radius: 10px; background: var(--line); position: relative; transition: background 0.2s; }
+.switch-track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--panel); box-shadow: 0 1px 2px rgb(0 0 0 / 25%); transition: transform 0.2s ease; }
+.switch input:checked + .switch-track { background: var(--ok); }
+.switch input:checked + .switch-track::after { transform: translateX(14px); }
+.switch input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.budget-form { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.budget-form input { width: 110px; }
+.saved { color: var(--ok); font-size: 12.5px; animation: fade 0.3s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .sched-running .sched-orb::after, .slot-busy, .saved { animation: none !important; }
+  .switch-track, .switch-track::after, .slot { transition: none; }
+}

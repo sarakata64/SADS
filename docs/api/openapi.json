@@ -304,6 +304,25 @@
         "title": "Classification",
         "type": "string"
       },
+      "ConcurrencyIn": {
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "maximum": 16.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "title": "ConcurrencyIn",
+        "type": "object"
+      },
       "CostRowOut": {
         "properties": {
           "cost_usd": {
@@ -1264,6 +1283,35 @@
         ],
         "title": "ProjectStatus",
         "type": "string"
+      },
+      "ProviderChange": {
+        "properties": {
+          "daily_budget_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Budget Usd"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          }
+        },
+        "title": "ProviderChange",
+        "type": "object"
       },
       "ReasonIn": {
         "properties": {
@@ -4231,6 +4279,66 @@
         ]
       }
     },
+    "/api/v1/providers/{provider_id}": {
+      "patch": {
+        "description": "Switch a provider on or off, or change its daily budget (``null`` removes it).\nWritten to ``providers.yaml``; the scheduler picks it up on its next routing.",
+        "operationId": "change_provider_api_v1_providers__provider_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Change Provider Api V1 Providers  Provider Id  Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Provider",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
     "/api/v1/providers/{provider_id}/models/{model}/test": {
       "post": {
         "operationId": "test_provider_api_v1_providers__provider_id__models__model__test_post",
@@ -4578,6 +4686,169 @@
         "summary": "Run Transcript",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/v1/scheduler": {
+      "get": {
+        "operationId": "get_scheduler_api_v1_scheduler_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Scheduler Api V1 Scheduler Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Scheduler",
+        "tags": [
+          "scheduler"
+        ]
+      }
+    },
+    "/api/v1/scheduler/concurrency": {
+      "put": {
+        "description": "How many tasks run at once (``null``: the scheduler's own default).",
+        "operationId": "concurrency_api_v1_scheduler_concurrency_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConcurrencyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Concurrency Api V1 Scheduler Concurrency Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Concurrency",
+        "tags": [
+          "scheduler"
+        ]
+      }
+    },
+    "/api/v1/scheduler/pause": {
+      "post": {
+        "description": "Start no new task; work in progress finishes its current step.",
+        "operationId": "pause_api_v1_scheduler_pause_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Pause Api V1 Scheduler Pause Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Pause",
+        "tags": [
+          "scheduler"
+        ]
+      }
+    },
+    "/api/v1/scheduler/resume": {
+      "post": {
+        "operationId": "resume_api_v1_scheduler_resume_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Resume Api V1 Scheduler Resume Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resume",
+        "tags": [
+          "scheduler"
+        ]
+      }
+    },
+    "/api/v1/scheduler/start": {
+      "post": {
+        "description": "Start a scheduler next to this API when none is running (for example after\n``sads up --no-scheduler`` or ``sads serve``). Scheduling is resumed as well.",
+        "operationId": "start_api_v1_scheduler_start_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Start Api V1 Scheduler Start Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start",
+        "tags": [
+          "scheduler"
         ]
       }
     },

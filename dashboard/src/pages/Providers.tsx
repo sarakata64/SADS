@@ -1,7 +1,8 @@
-import { api } from "../api";
+import { useEffect, useState } from "react";
+import { api, type Provider } from "../api";
 import { useI18n } from "../i18n";
 import { PauseNotice } from "../pauses";
-import { Action, Badge, Loading, Section, useData } from "../ui";
+import { Action, Badge, ErrorBox, Loading, Section, useData } from "../ui";
 
 export function Providers() {
   const { t } = useI18n();
@@ -22,8 +23,14 @@ export function Providers() {
                   </dd>
                   <dt>{t("providers.key")}</dt>
                   <dd>{p.has_api_key ? t("common.yes") : t("common.no")}</dd>
+                  <dt>{t("providers.enabled")}</dt>
+                  <dd>
+                    <Switch provider={p} onDone={providers.reload} />
+                  </dd>
                   <dt>{t("providers.budget")}</dt>
-                  <dd>{p.daily_budget_usd ?? "—"}</dd>
+                  <dd>
+                    <Budget provider={p} onDone={providers.reload} />
+                  </dd>
                 </dl>
                 {p.description ? <p className="muted">{p.description}</p> : null}
                 <table>
@@ -65,5 +72,86 @@ export function Providers() {
         )}
       </Loading>
     </div>
+  );
+}
+
+function Switch({ provider, onDone }: { provider: Provider; onDone: () => void }) {
+  const { t } = useI18n();
+  const [error, setError] = useState<string>();
+  const [on, setOn] = useState(provider.enabled);
+  useEffect(() => setOn(provider.enabled), [provider.enabled]);
+  const flip = async () => {
+    const next = !on;
+    setOn(next); // answer at once; go back if the server refuses
+    setError(undefined);
+    try {
+      await api.changeProvider(provider.id, { enabled: next });
+      onDone();
+    } catch (err) {
+      setOn(!next);
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+  return (
+    <>
+      <label className="switch">
+        <input type="checkbox" role="switch" checked={on} onChange={flip} aria-label={t("providers.enabled")} />
+        <span className="switch-track" aria-hidden="true" />
+        {on ? t("providers.on") : t("providers.off")}
+      </label>
+      {error ? <ErrorBox message={error} /> : null}
+    </>
+  );
+}
+
+function Budget({ provider, onDone }: { provider: Provider; onDone: () => void }) {
+  const { t } = useI18n();
+  const [value, setValue] = useState(provider.daily_budget_usd === null ? "" : String(provider.daily_budget_usd));
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState(false);
+  const save = async (amount: number | null) => {
+    setError(undefined);
+    setSaved(false);
+    try {
+      await api.changeProvider(provider.id, { daily_budget_usd: amount });
+      setSaved(true);
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+  return (
+    <form
+      className="budget-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const amount = value.trim() === "" ? null : Number(value);
+        if (amount !== null && (!Number.isFinite(amount) || amount < 0)) {
+          setError(t("providers.budgetInvalid"));
+          return;
+        }
+        void save(amount);
+      }}
+    >
+      <span className="muted">$</span>
+      <input
+        type="number"
+        min={0}
+        step={0.5}
+        inputMode="decimal"
+        value={value}
+        placeholder={t("providers.noBudget")}
+        aria-label={t("providers.budget")}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setSaved(false);
+        }}
+      />
+      <button type="submit" className="btn btn-secondary">
+        {t("providers.save")}
+      </button>
+      {saved ? <span className="saved" role="status">{t("providers.saved")}</span> : null}
+      {error ? <ErrorBox message={error} /> : null}
+    </form>
   );
 }

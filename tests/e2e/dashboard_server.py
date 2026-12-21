@@ -325,6 +325,25 @@ def _test_router(settings: object) -> object:
     def login_code() -> dict[str, str]:
         return {"code": create_login_code(settings)}
 
+    @router.post("/e2e/heartbeat")
+    def heartbeat() -> dict[str, bool]:
+        """A scheduler's sign of life, without running one (it would change the data)."""
+        from sads.db.models import SchedulerHeartbeat
+        from sads.db.session import create_db_engine, create_session_factory
+        from sads.db.types import utcnow
+
+        engine = create_db_engine(settings.effective_database_url)
+        with create_session_factory(engine)() as s:
+            beat = s.get(SchedulerHeartbeat, "e2e|4242|0|x") or SchedulerHeartbeat(
+                worker_id="e2e|4242|0|x", host="e2e", pid=4242, started_at=utcnow()
+            )
+            beat.seen_at = utcnow()
+            beat.active = 1
+            s.add(beat)
+            s.commit()
+        engine.dispose()
+        return {"ok": True}
+
     return router
 
 

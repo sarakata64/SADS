@@ -91,7 +91,9 @@ Pour chaque tâche dont les prérequis sont terminés, le planificateur suit ces
 
 **Quand une tentative échoue** (gate, remarque bloquante, écriture hors périmètre), la tâche est relancée, avec les preuves de l'échec dans le prompt suivant. Après sa dernière tentative, elle passe à `needs_human` : lisez sa dernière erreur, puis relancez-la (**Remettre en file**, ou `sads task requeue <id>`) ou annulez-la.
 
-**Si le planificateur s'arrête ou plante,** redémarrez-le. Les tâches interrompues sont reprises, et les agents reprennent leur session quand c'est possible.
+**Si le planificateur s'arrête ou plante,** `sads up` le relance de lui-même ; sinon, utilisez **Démarrer le planificateur** sur la Vue d'ensemble, ou `sads up`. Les tâches interrompues sont reprises, et les agents reprennent leur session quand c'est possible.
+
+**Pilotez-le depuis le tableau de bord.** La carte Planificateur (Vue d'ensemble et Paramètres) montre s'il tourne et combien d'emplacements de tâche sont occupés. Elle permet de le mettre en pause (le travail en cours se termine, rien de nouveau ne démarre), de le reprendre, et de changer le nombre de tâches en parallèle. Sur la page Fournisseurs, vous activez ou désactivez un fournisseur et réglez son budget du jour ; les deux s'appliquent sans redémarrer. En ligne de commande : `sads scheduler pause`, `resume`, `concurrency N`, et `sads provider set <id> --budget N`.
 
 Suivez l'avancement sur les pages Missions, Tâche et Exécutions du tableau de bord, actualisées en direct :
 - la page d'une mission montre une barre d'avancement et le plan sous forme de graphe des dépendances (un nœud par tâche, avec son état) ;

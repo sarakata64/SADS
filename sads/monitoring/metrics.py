@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from sads.core.enums import GateStatus, RunOutcome, TaskState
 from sads.db.models import GateResult, ProviderVerification, Run, SchedulerHeartbeat, Task
 from sads.db.types import utcnow
+from sads.orchestrator.control import scheduling_wish
 from sads.orchestrator.provider_pause import current_pause
 
 # A scheduler writes a heartbeat on every maintenance round (about once a second).
@@ -143,7 +144,11 @@ def scheduler_status(session: Session, *, now: datetime | None = None) -> Servic
     alive = session.scalar(
         select(func.count()).where(SchedulerHeartbeat.seen_at >= now - SCHEDULER_STALE_AFTER)
     )
-    return ServiceCheck(True, f"{alive} running; {latest.active} tasks in progress on the latest")
+    detail = f"{alive} running; {latest.active} tasks in progress on the latest"
+    wish = scheduling_wish(session)
+    if wish.paused:
+        detail = f"PAUSED by {wish.paused_by}: no new task starts; {detail}"
+    return ServiceCheck(True, detail)
 
 
 def provider_status(

@@ -220,6 +220,27 @@ export interface Provider {
   paused: ProviderPause | null;
   models: ProviderModel[];
 }
+export interface SchedulerWorker {
+  worker_id: string;
+  host: string;
+  pid: number;
+  started_at: string;
+  seen_at: string;
+  active: number;
+  alive: boolean;
+}
+export interface SchedulerState {
+  running: boolean;
+  detail: string;
+  paused: boolean;
+  paused_by: string | null;
+  paused_since: string | null;
+  concurrency: number | null;
+  default_concurrency: number;
+  max_concurrency: number;
+  workers: SchedulerWorker[];
+  started_from_dashboard: boolean;
+}
 export interface ProviderPause {
   reason: "credit" | "usage_limit" | "rate_limit" | "outage" | "network";
   since: string;
@@ -406,6 +427,18 @@ export const api = {
   decide: (id: string, approve: boolean, reason: string) =>
     request<Approval>("POST", `/approvals/${id}/${approve ? "approve" : "reject"}`, { reason }),
   providers: () => request<Provider[]>("GET", "/providers"),
+  changeProvider: (id: string, change: { enabled?: boolean; daily_budget_usd?: number | null }) =>
+    request<{ id: string; enabled: boolean; daily_budget_usd: number | null }>(
+      "PATCH",
+      `/providers/${encodeURIComponent(id)}`,
+      change,
+    ),
+  scheduler: () => request<SchedulerState>("GET", "/scheduler"),
+  pauseScheduler: () => request<SchedulerState>("POST", "/scheduler/pause"),
+  resumeScheduler: () => request<SchedulerState>("POST", "/scheduler/resume"),
+  startScheduler: () => request<SchedulerState>("POST", "/scheduler/start"),
+  setConcurrency: (value: number | null) =>
+    request<SchedulerState>("PUT", "/scheduler/concurrency", { value }),
   resumeProvider: (id: string) =>
     request<{ woken: number }>("POST", `/providers/${encodeURIComponent(id)}/resume`),
   testModel: (provider: string, model: string) =>

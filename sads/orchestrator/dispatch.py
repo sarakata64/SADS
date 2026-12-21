@@ -25,7 +25,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from sads.agents.roles import Role, get_role, load_skills
 from sads.core.enums import ApprovalKind, ApprovalStatus, RunOutcome, TaskKind, TaskState
-from sads.core.errors import NotFoundError
+from sads.core.errors import NotFoundError, SADSError
+from sads.core.logging import get_logger
 from sads.core.settings import Settings
 from sads.db.models import (
     Approval,
@@ -52,6 +53,7 @@ from sads.orchestrator.scheduler import Lease, StageOutcome
 from sads.projects.config import ProjectConfig
 from sads.projects.registry import project_config
 from sads.providers.availability import DEFAULT_WAIT_S, LABELS, PauseReason
+from sads.providers.config import load_providers, providers_path
 from sads.providers.registry import ProviderRegistry
 from sads.providers.router import Candidate, NoProviderError, Router, RouteRequest
 from sads.providers.runtimes.base import AgentRunRequest, AgentRunResult, AgentRuntime
@@ -67,6 +69,7 @@ from sads.vcs.integration import (
 from sads.vcs.worktree import Worktree, WorktreeManager
 
 PAUSE_ON_TRANSIENT_S = 300.0
+log = get_logger("application")
 RESUMABLE_RUNTIMES = ("claude_code", "sads_agent")
 
 
@@ -120,8 +123,27 @@ class AgentServices:
     def __post_init__(self) -> None:
         self.integration = IntegrationManager(self.worktrees, self.settings.home / "locks")
         self.breaker = CircuitBreaker(self.session_factory)
+        self._providers_stamp = self._stamp()
+
+    def _stamp(self) -> float | None:
+        path = providers_path(self.settings.home)
+        return path.stat().st_mtime if path.is_file() else None
+
+    def refresh_providers(self) -> None:
+        """Pick up a changed ``providers.yaml`` (a budget or a switch changed from the
+        dashboard) without restarting. A file that does not validate is ignored and
+        logged: the last good configuration stays in use."""
+        stamp = self._stamp()
+        if stamp is None or stamp == self._providers_stamp:
+            return
+        self._providers_stamp = stamp
+        try:
+            self.registry.config = load_providers(self.settings.home)
+        except SADSError:
+            log.exception("providers.yaml changed but is not valid; keeping the previous one")
 
     def router(self) -> Router:
+        self.refresh_providers()
         return Router(
             self.registry,
             spent_today=self._spent_today,

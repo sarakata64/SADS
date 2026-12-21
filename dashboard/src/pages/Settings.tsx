@@ -7,6 +7,7 @@ import {
   notificationsOn,
   notificationsSupported,
 } from "../notify";
+import { SchedulerCard } from "../scheduler";
 import { Loading, Section, useData } from "../ui";
 
 export function Settings() {
@@ -25,6 +26,8 @@ export function Settings() {
     setDenied(!on);
   };
   return (
+    <div className="stack">
+    <SchedulerCard detailed />
     <Section title={t("nav.settings")}>
       <dl className="facts">
         <dt>{t("settings.language")}</dt>
@@ -59,5 +62,12 @@ export function Settings() {
         {t("settings.logout")}
       </button>
     </Section>
+    <Section title={t("settings.providersTitle")}>
+      <p className="muted">{t("settings.providersHelp")}</p>
+      <a className="btn btn-secondary" href="#/providers">
+        {t("nav.providers")}
+      </a>
+    </Section>
+    </div>
   );
 }

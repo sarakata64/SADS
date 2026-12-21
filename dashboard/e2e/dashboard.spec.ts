@@ -449,3 +449,45 @@ test("notifications can be switched on in the settings", async ({ page, context 
   await box.uncheck();
   expect(await page.evaluate(() => localStorage.getItem("sads.notify"))).toBe("off");
 });
+
+test("the scheduler and the providers can be steered from the dashboard", async ({ page }) => {
+  await login(page);
+  const card = page.getByTestId("scheduler");
+  await expect(page.getByTestId("scheduler-mode")).toHaveText("Not running");
+  await expect(card.getByRole("button", { name: "Start the scheduler" })).toBeVisible();
+
+  await api(page, "POST", "/e2e/heartbeat"); // a scheduler is now alive
+  await page.reload();
+  await expect(page.getByTestId("scheduler-mode")).toHaveText("Running");
+  await expect(card.getByRole("img", { name: "1 of 2 task slots in use" })).toBeVisible();
+  await card.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByTestId("scheduler-mode")).toHaveText("Paused");
+  await expect(card).toContainText("Paused by user:owner");
+
+  const stepper = page.getByTestId("concurrency");
+  await stepper.getByRole("button", { name: "One task more at once" }).click();
+  await expect(stepper.locator("output")).toHaveText("3");
+  await expect(card.getByRole("img", { name: "1 of 3 task slots in use" })).toBeVisible();
+  await stepper.getByRole("button", { name: "back to the default (2)" }).click();
+  await expect(stepper.locator("output")).toHaveText("2");
+  await card.getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByTestId("scheduler-mode")).toHaveText("Running");
+
+  // Settings show the same card, with the processes behind it.
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByTestId("scheduler")).toContainText("e2e · pid 4242");
+
+  // Providers: a daily budget and the on/off switch, written to providers.yaml.
+  await page.getByRole("navigation", { name: "main" }).getByRole("link", { name: "Providers" }).click();
+  const budget = page.getByRole("spinbutton", { name: "Daily budget" });
+  await budget.fill("2.5");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  const providers = (await api(page, "GET", "/providers")) as { daily_budget_usd: number }[];
+  expect(providers[0]?.daily_budget_usd).toBe(2.5);
+  const toggle = page.getByRole("switch", { name: "In use" });
+  await toggle.uncheck({ force: true });
+  await expect(page.getByText("off: SADS does not use it")).toBeVisible();
+  await toggle.check({ force: true });
+  await expect(toggle).toBeChecked();
+});

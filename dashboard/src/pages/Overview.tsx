@@ -5,6 +5,7 @@ import { describeEvent, eventTime } from "../events";
 import { useI18n } from "../i18n";
 import { ActivityBars, CountUp, Sparkline, hourly } from "../motion";
 import { PausedProviders } from "../pauses";
+import { SchedulerCard } from "../scheduler";
 import { Badge, Loading, Section, useData, useLive } from "../ui";
 
 const WINDOWS = [15, 60, 360, 1440]; // minutes
@@ -166,7 +167,8 @@ export function Overview() {
             )}
           </Section>
         </div>
-        <div className="narrow">
+        <div className="narrow stack">
+          <SchedulerCard />
           <Section title={t("overview.health")}>
             <Loading data={health.data} error={health.error}>
               {(h) => (

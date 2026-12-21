@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from sads.api.deps import AppContext, Ctx, ReadSession, WriteSession
@@ -16,7 +17,7 @@ from sads.db.models import Mission, ProviderVerification
 from sads.db.session import write_session
 from sads.orchestrator.dispatch import AgentServices, create_agent_services, record_probe
 from sads.orchestrator.provider_pause import pauses, resume_provider
-from sads.providers.config import load_providers
+from sads.providers.config import load_providers, update_provider
 from sads.providers.registry import ProviderRegistry
 
 router = APIRouter()
@@ -99,6 +100,28 @@ async def test_provider(provider_id: str, model: str, ctx: Ctx) -> dict[str, Any
 
     await asyncio.to_thread(store)
     return {"ok": result.ok, "checks": result.checks, "duration_s": round(result.duration_s, 2)}
+
+
+class ProviderChange(BaseModel):
+    enabled: bool | None = None
+    daily_budget_usd: float | None = Field(default=None, ge=0)
+
+
+@router.patch("/providers/{provider_id}", tags=["providers"])
+def change_provider(provider_id: str, body: ProviderChange, ctx: Ctx) -> dict[str, Any]:
+    """Switch a provider on or off, or change its daily budget (``null`` removes it).
+    Written to ``providers.yaml``; the scheduler picks it up on its next routing."""
+    kwargs: dict[str, Any] = {}
+    if "enabled" in body.model_fields_set and body.enabled is not None:
+        kwargs["enabled"] = body.enabled
+    if "daily_budget_usd" in body.model_fields_set:
+        kwargs["daily_budget_usd"] = body.daily_budget_usd
+    config = update_provider(ctx.settings.home, provider_id, **kwargs)
+    registry = ctx.services.get("registry")
+    if isinstance(registry, ProviderRegistry):
+        registry.config = config
+    spec = config.providers[provider_id]
+    return {"id": provider_id, "enabled": spec.enabled, "daily_budget_usd": spec.daily_budget_usd}
 
 
 @router.post("/providers/{provider_id}/resume", tags=["providers"])

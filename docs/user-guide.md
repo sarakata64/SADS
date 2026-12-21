@@ -86,9 +86,11 @@ For each task whose prerequisites are done, the scheduler takes these steps:
 
 **When an attempt fails** (a gate, a blocking review finding, a scope violation), the task is retried. The failure evidence goes into the next prompt. After its last attempt the task goes to `needs_human`: read its last error, then requeue it (`sads task requeue <id>`) or cancel it.
 
-**If the scheduler stops or crashes,** start it again. Interrupted tasks are recovered, and agents resume their session where possible.
+**If the scheduler stops or crashes,** `sads up` starts it again by itself; otherwise use **Start the scheduler** on the Overview, or `sads up`. Interrupted tasks are recovered, and agents resume their session where possible.
 
-Follow progress on the dashboard's Missions, Task and Runs pages, which update live. A mission page shows a progress bar, the plan as a dependency graph (each node is a task, tinted by its state, and pulsing while an agent works on it) and every agent session of the mission on a timeline. A task page shows the agent at work live while it runs. The Overview shows the key figures, a live timeline of agent sessions (hover a bar for its model, duration, outcome and cost), tasks by state, and the latest events written as sentences. Turn on desktop notifications in Settings to hear about plans to review, approvals and blocked tasks while the tab is in the background. From the CLI, use `sads mission show <id>`, `sads task list --mission <id>` and `sads task show <id>`.
+**Steer it from the dashboard.** The Scheduler card (Overview and Settings) shows whether it runs, how many task slots are in use, and lets you pause it (work in progress finishes, nothing new starts), resume it, and change how many tasks run at once. On the Providers page you switch a provider on or off and set its daily budget; both apply without restarting.
+
+Follow progress on the dashboard's Missions, Task and Runs pages, which update live. A mission page shows a progress bar, the plan as a dependency graph (each node is a task, tinted by its state, and pulsing while an agent works on it) and every agent session of the mission on a timeline. A task page shows the agent at work live while it runs. The Overview shows the key figures with their trend over the last day or week, a live timeline of agent sessions (hover a bar for its model, duration, outcome and cost), runs per hour over the last 24 hours by outcome, tasks by state, and the latest events written as sentences. Turn on desktop notifications in Settings to hear about plans to review, approvals and blocked tasks while the tab is in the background. From the CLI, use `sads mission show <id>`, `sads task list --mission <id>` and `sads task show <id>`.
 
 ## 4. Verify and deliver
 

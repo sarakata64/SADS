@@ -299,6 +299,8 @@ The Markdown body is added to the system prompt of every role that lists the ski
 | `sads up` | `--no-browser`, `--port`, `--max-concurrency N`, `--no-scheduler`, `--log-file file` (all output to a file). Starts only what is not running yet, then keeps it running: a service that stops is started again (it gives up after 6 stops in 10 minutes) |
 | `sads project check [path]` | `--gate NAME` (repeatable; default: every mandatory gate), `--base REF` (what the secret scan compares with; default: where the branch left the default branch). Runs the secret scan and the gates as SADS does, in declared order, on the current checkout. Exit code 0 when all pass, 1 otherwise, 2 for a configuration error. Needs no SADS database: usable in CI |
 | `sads provider resume <id>` | Ends a provider's pause now (for example once its account is topped up) and wakes the tasks waiting for it |
+| `sads provider set <id>` | `--enable/--disable`, `--budget USD`, `--no-budget`. Changes `providers.yaml` in place, keeps the previous file as `providers.yaml.bak`; no restart needed |
+| `sads scheduler status`, `pause`, `resume`, `concurrency [N]` | Pause stops new work only; `concurrency` without N goes back to `SADS_MAX_CONCURRENCY`. Every scheduler obeys from its next tick |
 | `sads open` | `--print` (print the one-time sign-in link instead of opening it) |
 | `sads serve` | `--host`, `--port` (defaults: `SADS_API_HOST`, `SADS_API_PORT`), `--allow-remote` (required for a non-loopback address) |
 | `sads run` | `--max-concurrency N` (default `SADS_MAX_CONCURRENCY`), `--retry-base-seconds S` (default 30: first retry delay, doubled at each attempt, at most 30 minutes) |
@@ -338,9 +340,19 @@ Every command has `--help`.
 | Token | Asked at sign-in, unless you open the dashboard with `sads up` or `sads open` (one-time link). Kept in the browser tab's session storage, and forgotten when the tab closes |
 | Language | English/Français list at the bottom of the side menu. It is remembered in the browser; the default follows the browser's language |
 | Address | Set by `sads serve` (section 1) |
-| Notifications | Settings page: desktop notifications (plans to review, approvals, blocked tasks, finished missions) while the tab is in the background. Remembered in the browser; the browser asks for permission once |
+| Notifications | Settings page: desktop notifications (plans to review, approvals, blocked tasks, finished missions, a provider out of credit, a reached budget) while the tab is in the background. Remembered in the browser; the browser asks for permission once |
 
-The dashboard has no other settings: everything it shows comes from the API.
+What you can change from the dashboard while SADS runs, with the matching command:
+
+| Change | Dashboard | Command | Stored in |
+|---|---|---|---|
+| Pause the scheduler (nothing new starts; work in progress finishes its step), resume it | Scheduler card on the Overview or Settings | `sads scheduler pause`, `sads scheduler resume` | Events `scheduler.paused` / `scheduler.resumed` in the database: every scheduler process obeys on its next tick, and a restart keeps it |
+| Tasks run at once (1 to 16), or back to `SADS_MAX_CONCURRENCY` | Scheduler card: − and + | `sads scheduler concurrency [N]` | Event `scheduler.concurrency` |
+| Start a scheduler when none runs (after `sads up --no-scheduler` or `sads serve`) | Scheduler card: **Start the scheduler** | `sads run` | A child process of the API, output in `SADS_HOME/logs/scheduler.log` |
+| Switch a provider on or off, set or remove its daily budget | Providers page | `sads provider set <id> --enable/--disable`, `--budget N`, `--no-budget` | `providers.yaml`, rewritten in place (comments are not kept; the previous file is `providers.yaml.bak`). A running scheduler picks it up at its next routing, without restarting |
+| End a provider's pause | Providers page or Overview: **Resume now** | `sads provider resume <id>` | Event `provider.resumed` |
+
+Everything else (models, keys, new providers, project gates) stays in the files, where it is reviewed and versioned.
 
 ---
 

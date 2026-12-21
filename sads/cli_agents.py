@@ -14,6 +14,10 @@ from sads.core.settings import Settings
 
 provider_app = typer.Typer(help="Configure and verify LLM providers.", no_args_is_help=True)
 secret_app = typer.Typer(help="Secrets in the OS keychain (service 'sads').", no_args_is_help=True)
+scheduler_app = typer.Typer(
+    help="Pause, resume or size the scheduler (it keeps running; see 'sads run').",
+    no_args_is_help=True,
+)
 
 
 def _fail(exc: Exception) -> typer.Exit:
@@ -70,6 +74,41 @@ def provider_list() -> None:
             status = "unverified" if seen is None else ("live-verified" if seen else "probe failed")
             caps = ",".join(sorted(c.value for c in spec.capabilities(model)))
             typer.echo(f"  {model:<28} runtime={spec.runtime_for(model):<12} {status:<14} {caps}")
+
+
+@provider_app.command("set")
+def provider_set(
+    provider_id: str,
+    enabled: Annotated[
+        bool | None, typer.Option("--enable/--disable", help="Use the provider or not.")
+    ] = None,
+    budget: Annotated[
+        float | None, typer.Option(min=0, help="Daily budget in USD (0 stops it for the day).")
+    ] = None,
+    no_budget: Annotated[bool, typer.Option(help="Remove the daily budget.")] = False,
+) -> None:
+    """Change a provider's switch or daily budget in providers.yaml (kept as .bak)."""
+    from typing import Any
+
+    from sads.providers.config import update_provider
+
+    kwargs: dict[str, Any] = {}
+    if enabled is not None:
+        kwargs["enabled"] = enabled
+    if no_budget:
+        kwargs["daily_budget_usd"] = None
+    elif budget is not None:
+        kwargs["daily_budget_usd"] = budget
+    if not kwargs:
+        raise _fail(SADSError("nothing to change: use --enable/--disable, --budget or --no-budget"))
+    try:
+        spec = update_provider(Settings().home, provider_id, **kwargs).providers[provider_id]
+    except SADSError as exc:
+        raise _fail(exc) from exc
+    shown = "none" if spec.daily_budget_usd is None else f"${spec.daily_budget_usd:.2f}"
+    state = "enabled" if spec.enabled else "disabled"
+    typer.echo(f"{provider_id}: {state}, daily budget {shown}")
+    typer.echo("a running scheduler picks this up on its next routing; no restart needed")
 
 
 @provider_app.command("resume")
@@ -195,6 +234,65 @@ def secret_delete(name: str) -> None:
     except PasswordDeleteError as exc:
         raise _fail(SADSError(f"no secret '{name}'")) from exc
     typer.echo("deleted")
+
+
+# --- scheduler control -----------------------------------------------------------------
+
+
+def _control(change: str, value: int | None = None) -> None:
+    from sads.db.session import create_db_engine, create_session_factory, write_session
+    from sads.monitoring.metrics import scheduler_status
+    from sads.orchestrator.control import scheduling_wish, set_concurrency, set_paused
+
+    settings = Settings()
+    engine = create_db_engine(settings.effective_database_url)
+    try:
+        with write_session(create_session_factory(engine)) as s:
+            if change == "pause":
+                set_paused(s, True, actor=settings.human_actor)
+            elif change == "resume":
+                set_paused(s, False, actor=settings.human_actor)
+            elif change == "concurrency":
+                set_concurrency(s, value, actor=settings.human_actor)
+            s.commit()
+            wish = scheduling_wish(s)
+            status = scheduler_status(s)
+    except SADSError as exc:
+        raise _fail(exc) from exc
+    finally:
+        engine.dispose()
+    size = wish.concurrency or f"default ({settings.max_concurrency})"
+    typer.echo(f"scheduler:   {'running' if status.ok else 'not running'} ({status.detail})")
+    typer.echo(f"scheduling:  {'PAUSED by ' + str(wish.paused_by) if wish.paused else 'on'}")
+    typer.echo(f"concurrency: {size}")
+
+
+@scheduler_app.command("status")
+def scheduler_show() -> None:
+    """Is a scheduler running, is it paused, how many tasks may run at once."""
+    _control("status")
+
+
+@scheduler_app.command("pause")
+def scheduler_pause() -> None:
+    """Start no new task. Work in progress finishes its current step."""
+    _control("pause")
+
+
+@scheduler_app.command("resume")
+def scheduler_resume() -> None:
+    """Start tasks again."""
+    _control("resume")
+
+
+@scheduler_app.command("concurrency")
+def scheduler_concurrency(
+    value: Annotated[
+        int | None, typer.Argument(min=1, max=16, help="Tasks at once; omit for the default.")
+    ] = None,
+) -> None:
+    """How many tasks run at once, for every scheduler, from its next tick."""
+    _control("concurrency", value)
 
 
 # --- planning and scheduling -----------------------------------------------------------
