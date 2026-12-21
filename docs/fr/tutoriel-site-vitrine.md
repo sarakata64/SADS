@@ -85,6 +85,8 @@ sads provider test claude        # un vrai appel : quelques jetons, quelques cen
 
 Un projet est un dépôt Git. SADS n'accepte une tâche que si les **gates** du projet passent sur son commit : la gate est le contrat que les agents doivent respecter.
 
+> **Ce script appartient à cet exemple, pas à SADS.** SADS n'impose ni Python ni HTML. Une gate est n'importe quelle commande qui réussit quand le travail est acceptable : `pytest`, `npm test`, `ctest`, `dotnet test`, `cargo test`… Un site en HTML pur n'a pas d'outil de test, alors cet exemple fournit un petit vérificateur ; un projet dans un autre langage utilise ses commandes habituelles de compilation et de test. Voir l'[exemple C++](tutoriel-app-stock-cpp.md), qui n'a aucun script, et la section « What a gate can be » de la [référence de configuration](../configuration.md#what-a-gate-can-be).
+
 Le modèle `static-web` crée tout en une commande : le dossier, le dépôt Git, une page provisoire, la gate de qualité et la configuration SADS. Puis il commite ces fichiers et enregistre le projet :
 
 ```powershell

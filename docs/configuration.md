@@ -175,6 +175,23 @@ instructions: |
 
 Gates run in the order they are declared in this file, for tasks and at mission verification alike, so a gate can rely on an earlier one's output (for instance `configure`, then `build`, then `test`). Every gate runs even after a failure, so the report is complete. Gate names use lowercase letters, digits, `-` and `_`. The built-in secret scanner always runs in addition to your gates, and cannot be disabled. A project without any mandatory gate cannot receive code tasks: such a plan is refused.
 
+#### What a gate can be
+
+SADS needs no particular language or tool. A gate is **any command** that exits with code 0 when the work is acceptable and with another code when it is not; its output is kept as evidence. Use the commands your project already runs to build and test itself:
+
+| Project | Typical gates |
+|---|---|
+| Python | `[uv, run, pytest, -q]`, `[uv, run, ruff, check, .]` |
+| Node, React, Vue | `[npm, test]`, `[npm, run, lint]`, `[npm, run, build]` |
+| C++ with CMake | `[cmake, -S, ., -B, build]`, `[cmake, --build, build, --config, Debug]`, `[ctest, --test-dir, build, -C, Debug]` |
+| .NET | `[dotnet, build]`, `[dotnet, test]` |
+| Java, Kotlin, Android | `[./gradlew, test]`, `[mvn, -q, verify]` |
+| Rust | `[cargo, build]`, `[cargo, test]` |
+| Go | `[go, vet, ./...]`, `[go, test, ./...]` |
+| Plain HTML and CSS | A checker script of your own, such as the one in the [website example](configuration-example.md#3-create-the-project-repository-and-its-gate), or a tool such as `html-validate` |
+
+`sads project scan <path>` proposes gates from the files it finds (`pyproject.toml`, `package.json`, `CMakeLists.txt`, `build.gradle`…), and the templates of `sads project init` come with theirs. Write a script of your own only when no existing tool checks what you care about.
+
 ---
 
 ### Starting from a template

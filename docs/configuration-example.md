@@ -100,6 +100,8 @@ git init -b main
 mkdir site, tools, .sads
 ```
 
+> **This script belongs to this example, not to SADS.** SADS does not require Python or HTML. A gate is any command that succeeds when the work is acceptable: `pytest`, `npm test`, `ctest`, `dotnet test`, `cargo test`… A plain HTML site has no test tool of its own, so this example writes a small checker; a project in another language uses its usual build and test commands. See [What a gate can be](configuration.md#what-a-gate-can-be), and the [C++ example](configuration-example-cpp.md) for a project without any script.
+
 Create a placeholder home page, `site\index.html`:
 
 ```html
