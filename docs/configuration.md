@@ -173,7 +173,7 @@ instructions: |
 | `docker_image` | none | Runs the gate in that image, with the worktree mounted at `/work` |
 | `network` | `false` | For Docker gates: `false` runs the container with `--network none` |
 
-Gate names use lowercase letters, digits, `-` and `_`. The built-in secret scanner always runs in addition to your gates, and cannot be disabled. A project without any mandatory gate cannot receive code tasks: such a plan is refused.
+Gates run in the order they are declared in this file, for tasks and at mission verification alike, so a gate can rely on an earlier one's output (for instance `configure`, then `build`, then `test`). Every gate runs even after a failure, so the report is complete. Gate names use lowercase letters, digits, `-` and `_`. The built-in secret scanner always runs in addition to your gates, and cannot be disabled. A project without any mandatory gate cannot receive code tasks: such a plan is refused.
 
 ---
 

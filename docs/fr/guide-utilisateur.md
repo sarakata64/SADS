@@ -55,6 +55,7 @@ instructions: |
   Use the repository's existing patterns. Money is in integer cents.
 ```
 
+- **Les gates s'exécutent dans l'ordre de `project.yaml`**, pour les tâches comme pour la vérification de la mission : une gate peut donc utiliser le résultat de la précédente (`configure`, puis `build`, puis `test`).
 - **Les gates sont le contrat.** Une tâche n'est finie que si toutes les gates obligatoires passent sur son commit exact. Une gate dont l'outil est absent est `skipped` : elle ne compte jamais comme réussie. SADS passe aussi chaque modification à son détecteur de secrets intégré.
 - **La classification limite les fournisseurs.** Un projet `confidential` n'utilise que des fournisseurs `self_hosted` ou `local`, un projet `local-only` seulement des `local`.
 - **Les modifications prennent effet au rechargement.** Après avoir modifié `project.yaml`, commitez-le puis cliquez sur **Recharger** sur la ligne du projet (page **Projets**), ou relancez `sads project add`.

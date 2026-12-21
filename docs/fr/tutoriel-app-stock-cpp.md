@@ -89,6 +89,8 @@ gates:
 | `build` | Tout compile **sans un seul avertissement** | Les avertissements traités comme des erreurs font aussi de cette gate le linter du projet |
 | `test` | Tous les tests passent | `-C Debug` est obligatoire : le générateur Visual Studio produit plusieurs configurations, et `ctest` refuse de s'exécuter si on ne lui dit pas laquelle |
 
+SADS lance les gates dans l'ordre où elles sont déclarées : gardez `configure` en premier, puis `build`, puis `test`, car chacune se sert du dossier `build` de la précédente.
+
 Lancez les gates vous-même une fois, avant tout agent :
 
 ```powershell

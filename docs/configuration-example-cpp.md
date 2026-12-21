@@ -85,6 +85,8 @@ gates:
 | `build` | Everything compiles **without a single warning** | Warnings as errors make this gate the project's linter too |
 | `test` | Every test passes | `-C Debug` is required: the Visual Studio generator builds several configurations, and `ctest` refuses to run without being told which one |
 
+SADS runs the gates in the order they are declared, so keep `configure` first, then `build`, then `test`: each one uses the previous one's `build` folder.
+
 Run the gates yourself once, before any agent does:
 
 ```powershell
