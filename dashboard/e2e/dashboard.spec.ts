@@ -9,6 +9,11 @@ async function login(page: Page): Promise<void> {
   await expect(page.getByRole("navigation", { name: "main" })).toBeVisible();
 }
 
+async function menu(page: Page, name: string): Promise<void> {
+  // The main menu only: pages also hold links whose text contains these words.
+  await page.getByRole("navigation", { name: "main" }).getByRole("link", { name, exact: true }).click();
+}
+
 async function api(page: Page, method: string, path: string, body?: unknown): Promise<unknown> {
   const response = await page.request.fetch(`/api/v1${path}`, {
     method,
@@ -135,7 +140,7 @@ test("requeueing a task updates it and streams the event live", async ({ page })
   await page.getByTestId("board").getByText("Update the price API").click();
   await page.getByRole("button", { name: "Requeue" }).click();
   await expect(page.locator(".facts").first()).toContainText("ready");
-  await page.getByRole("link", { name: "Overview" }).click();
+  await menu(page, "Overview");
   await expect(page.getByTestId("live-events")).toContainText("needs_human → ready");
 });
 
@@ -151,7 +156,7 @@ test("an event from outside the browser appears without reloading", async ({ pag
 
 test("runs show the transcript and refused actions", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Runs" }).click();
+  await menu(page, "Runs");
   await page.getByTestId("run-list").getByText("task · backend-engineer").click();
   await expect(page.getByTestId("transcript")).toContainText("[finish] Raised PRICE to 12.");
   await expect(page.getByText("pushing is reserved to SADS after approval")).toBeVisible();
@@ -160,7 +165,7 @@ test("runs show the transcript and refused actions", async ({ page }) => {
 
 test("approvals preview the exact command and the delivery diff", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Approvals" }).click();
+  await menu(page, "Approvals");
   const pending = page.getByTestId("pending-approvals");
   await expect(pending.getByLabel("command")).toHaveText("git reset --hard HEAD~1");
   await expect(pending.getByLabel("stat")).toContainText("app.py");
@@ -176,7 +181,7 @@ test("approvals preview the exact command and the delivery diff", async ({ page 
 
 test("security shows an intact chain and filters refusals", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Security" }).click();
+  await menu(page, "Security");
   await expect(page.getByTestId("chain-status")).toContainText("Intact:");
   const table = page.getByTestId("audit-table");
   await expect(table).toContainText("tool:write_file");
@@ -187,9 +192,9 @@ test("security shows an intact chain and filters refusals", async ({ page }) => 
 
 test("costs and providers", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Costs" }).click();
+  await menu(page, "Costs");
   await expect(page.getByTestId("cost-total")).toContainText("$0.0123");
-  await page.getByRole("link", { name: "Providers" }).click();
+  await menu(page, "Providers");
   await expect(page.getByText("local-llm (openai_compat)")).toBeVisible();
   await expect(page.getByRole("cell", { name: "coder" })).toBeVisible();
   await expect(page.getByText("unverified")).toBeVisible();
@@ -202,19 +207,19 @@ test("a provider out of credit is explained and can be resumed", async ({ page }
   await expect(notice).toContainText("without losing attempts");
   await expect(notice).toContainText("Top up the account");
   await expect(page.getByTestId("live-events")).toContainText("Provider local-llm paused: no credit left");
-  await page.getByRole("link", { name: "Providers" }).click();
+  await menu(page, "Providers");
   const onProviders = page.getByTestId("paused-local-llm");
   await expect(onProviders).toBeVisible();
   await onProviders.getByRole("button", { name: "Resume now" }).click();
   await expect(page.getByTestId("paused-local-llm")).toHaveCount(0);
-  await page.getByRole("link", { name: "Overview" }).click();
+  await menu(page, "Overview");
   await expect(page.getByTestId("paused-providers")).toHaveCount(0);
   await expect(page.getByTestId("live-events")).toContainText("Provider local-llm resumed");
 });
 
 test("projects can be registered from the dashboard, with errors shown", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Projects" }).click();
+  await menu(page, "Projects");
   await expect(page.getByRole("cell", { name: "shop", exact: true })).toBeVisible();
   await page.getByLabel("Repository path").fill("Z:/no/such/repository");
   await page.getByRole("button", { name: "Register a project" }).click();
@@ -223,7 +228,7 @@ test("projects can be registered from the dashboard, with errors shown", async (
 
 test("disconnecting forgets the token", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Settings" }).click();
+  await menu(page, "Settings");
   await page.getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByLabel("API token")).toBeVisible();
   await page.reload();
@@ -265,13 +270,13 @@ test("knowledge stays within the selected project and lessons can be edited", as
 
   await page.getByRole("button", { name: "Request promotion to global" }).click();
   await expect(page.getByTestId("knowledge-message")).toContainText("Promotion requested");
-  await page.getByRole("link", { name: "Approvals" }).click();
+  await menu(page, "Approvals");
   await expect(page.getByTestId("pending-approvals")).toContainText("knowledge_promote");
 });
 
 test("monitoring shows services, queue and statistics", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Monitoring" }).click();
+  await menu(page, "Monitoring");
   const services = page.getByTestId("services");
   await expect(services).toContainText("scheduler");
   await expect(services).toContainText("sads run");
@@ -284,7 +289,7 @@ test("monitoring shows services, queue and statistics", async ({ page }) => {
 
 test("the start page checks readiness and launches a mission", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Start" }).click();
+  await menu(page, "Start");
   const ready = page.getByTestId("readiness");
   await expect(ready).toContainText("A model provider is configured");
   await expect(ready).toContainText("The scheduler is running");
@@ -304,7 +309,7 @@ test("projects show their configuration, reload, and start from a template", asy
   expect(shop).toBeDefined();
   const parent = (shop?.repo_path ?? "").replace(/[\\/][^\\/]+$/, "");
 
-  await page.getByRole("link", { name: "Projects" }).click();
+  await menu(page, "Projects");
   const row = page.getByTestId("project-table").getByRole("row", { name: /shop/ }).first();
   await row.getByRole("button", { name: "Configuration" }).click();
   await expect(page.getByLabel("config-shop")).toContainText("unit:");
@@ -391,7 +396,7 @@ test("a proposed plan can be edited before approval", async ({ page }) => {
 
 test("costs show the daily chart and the budget meter", async ({ page }) => {
   await login(page);
-  await page.getByRole("link", { name: "Costs" }).click();
+  await menu(page, "Costs");
   const meters = page.getByTestId("budget-meters");
   await expect(meters).toContainText("local-llm");
   await expect(meters).toContainText("over 80 %");
@@ -441,12 +446,13 @@ test("the overview charts agents over time and explains events in words", async 
 test("notifications can be switched on in the settings", async ({ page, context }) => {
   await context.grantPermissions(["notifications"]);
   await login(page);
-  await page.getByRole("link", { name: "Settings" }).click();
+  await menu(page, "Settings");
   const box = page.getByRole("checkbox", { name: /Desktop notification/ });
-  await box.check();
+  await box.click(); // switched on once the browser grants permission (asynchronous)
   await expect(box).toBeChecked();
   expect(await page.evaluate(() => localStorage.getItem("sads.notify"))).toBe("on");
-  await box.uncheck();
+  await box.click();
+  await expect(box).not.toBeChecked();
   expect(await page.evaluate(() => localStorage.getItem("sads.notify"))).toBe("off");
 });
 
@@ -474,7 +480,7 @@ test("the scheduler and the providers can be steered from the dashboard", async 
   await expect(page.getByTestId("scheduler-mode")).toHaveText("Running");
 
   // Settings show the same card, with the processes behind it.
-  await page.getByRole("link", { name: "Settings" }).click();
+  await menu(page, "Settings");
   await expect(page.getByTestId("scheduler")).toContainText("e2e · pid 4242");
 
   // Providers: a daily budget and the on/off switch, written to providers.yaml.
@@ -490,4 +496,52 @@ test("the scheduler and the providers can be steered from the dashboard", async 
   await expect(page.getByText("off: SADS does not use it")).toBeVisible();
   await toggle.check({ force: true });
   await expect(toggle).toBeChecked();
+});
+
+test("team notifications can be added, tested, switched and removed", async ({ page }) => {
+  await login(page);
+  const hook = (await api(page, "GET", "/e2e/hook")) as { url: string };
+  await page.getByRole("navigation", { name: "main" }).getByRole("link", { name: "Settings" }).click();
+  const card = page.getByTestId("webhooks");
+  await expect(card).toContainText("No webhook yet.");
+
+  const form = page.getByRole("form", { name: "Add a webhook" });
+  await form.getByLabel("Name").fill("team");
+  await form.getByLabel("Service").selectOption("slack");
+  await form.getByLabel("Webhook address").fill("http://hooks.example.test/x");
+  await form.getByRole("checkbox", { name: /Problems/ }).uncheck();
+  await form.getByRole("button", { name: "Add" }).click();
+  await expect(form.getByRole("alert")).toContainText("https://"); // refused, nothing stored
+
+  await form.getByLabel("Webhook address").fill(hook.url);
+  await form.getByRole("button", { name: "Add" }).click();
+  const row = page.getByTestId("hook-team");
+  await expect(row).toContainText("secret://webhook-team");
+  await expect(row).toContainText("Needs you, Finished");
+  await expect(row.getByTestId("hook-status")).toHaveText("nothing sent yet");
+  await expect(form.getByLabel("Webhook address")).toHaveValue("");
+  await expect(page.getByText(hook.url)).toHaveCount(0); // the address is never shown
+
+  await row.getByRole("button", { name: "Send a test" }).click();
+  await expect(row.getByRole("status")).toHaveText("Test delivered: check the channel.");
+  await expect(row.getByTestId("hook-status")).toContainText("✓ sent");
+  const received = (await api(page, "GET", "/e2e/hook")) as { received: { text: string }[] };
+  expect(received.received.at(-1)?.text).toContain("*Test from SADS*");
+
+  await row.getByRole("switch", { name: "Send to team" }).uncheck({ force: true });
+  await expect(row.getByRole("switch", { name: "Send to team" })).not.toBeChecked();
+  await card.getByLabel("Language of the messages").selectOption("fr");
+  await expect
+    .poll(async () => ((await api(page, "GET", "/notifications")) as { language: string }).language)
+    .toBe("fr");
+  const state = (await api(page, "GET", "/notifications")) as {
+    language: string;
+    webhooks: { enabled: boolean }[];
+  };
+  expect(state.language).toBe("fr");
+  expect(state.webhooks[0]?.enabled).toBe(false);
+
+  page.once("dialog", (d) => void d.accept());
+  await row.getByRole("button", { name: "Remove team" }).click();
+  await expect(card).toContainText("No webhook yet.");
 });

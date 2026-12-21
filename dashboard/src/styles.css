@@ -300,3 +300,24 @@ a:hover .graph-box, a:focus .graph-box { stroke-width: 2.5; }
   .sched-running .sched-orb::after, .slot-busy, .saved { animation: none !important; }
   .switch-track, .switch-track::after, .slot { transition: none; }
 }
+
+/* Team notifications (webhooks) */
+.hook-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.hooks { width: 100%; }
+.hooks td { vertical-align: top; }
+.hook-kind { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; white-space: nowrap; }
+.hook-kind::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.hook-ok { color: var(--ok); }
+.hook-bad { color: var(--bad); }
+.hook-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.hook-form { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.hook-form h3 { margin: 0; font-size: 15px; }
+.hook-form p { margin: 0; }
+.hook-form > .btn { align-self: flex-start; min-width: 120px; }
+.hook-fields { display: flex; flex-wrap: wrap; gap: 10px 14px; }
+.hook-fields label { display: flex; flex-direction: column; gap: 4px; }
+.hook-url { flex: 1 1 280px; }
+.hook-url input { width: 100%; }
+.hook-groups { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.hook-groups legend { font-weight: 600; margin-bottom: 4px; }
+.hook-groups label { flex-direction: row; align-items: flex-start; }

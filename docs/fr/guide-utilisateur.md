@@ -167,6 +167,10 @@ Certains échecs ne sont pas la faute de la tâche. SADS attend alors, au lieu d
 
 Si un autre fournisseur de `providers.yaml` sait faire le travail, SADS l'utilise pendant la pause. `sads doctor` liste chaque pause avec ce qu'il faut faire.
 
+### Prévenir l'équipe dans son chat
+
+Dans **Paramètres → Notifications d'équipe**, ajoutez un webhook : un nom, le service (Slack, Microsoft Teams, Discord, ou un autre programme en JSON), l'adresse du webhook donnée par le service, et ce qu'il doit recevoir : **Vous attend** (un plan ou une approbation attend, une tâche demande de l'aide), **Terminé** (une mission terminée, en échec, livrée ou annulée), **Problèmes** (une tâche en échec, un fournisseur en pause, un budget atteint). **Envoyer un test** le vérifie tout de suite. L'adresse est gardée dans le trousseau de l'ordinateur et n'est plus jamais affichée. Le planificateur envoie les messages en une dizaine de secondes ; chacun dit ce qui s'est passé et renvoie vers la bonne page du tableau de bord. Choisissez **Français** comme langue des messages sur la même carte. Détails : [Configuration, section 10](../configuration.md#10-team-notifications-notificationsyaml) (en anglais).
+
 ## 8. Commandes de tous les jours
 
 | Pour | Commande |
@@ -176,6 +180,7 @@ Si un autre fournisseur de `providers.yaml` sait faire le travail, SADS l'utilis
 | Trouver ce qui bloque | `sads doctor` |
 | Lancer vous-même les gates d'un projet, ou en CI | `sads project check <chemin>` |
 | Réutiliser un fournisseur après l'avoir rechargé | `sads provider resume <id>` |
+| Prévenir l'équipe dans son chat | `sads notify add equipe --kind slack`, puis `sads notify test equipe` |
 | Créer un nouveau projet | `sads project init <chemin> --template static-web` |
 | Lister projets, missions, tâches | `sads project list`, `sads mission list`, `sads task list` |
 | Annuler | `sads mission cancel <id>`, `sads task cancel <id>` |

@@ -77,13 +77,38 @@ The API listens on 127.0.0.1 only. The token gives full control of SADS: keep it
 
 The `/api/v1/ws` WebSocket streams every event as it happens (task state changes, runs, approvals, provider pauses), for a script that reacts to them.
 
-## 5. Where things live
+## 5. Tell other tools what happened
+
+Webhooks post a notice when a plan or an approval waits, a mission ends, or work stops ([Configuration, section 10](configuration.md#10-team-notifications-notificationsyaml)). Slack, Microsoft Teams and Discord get a message they display as is. Any other program gets JSON, signed when you give a key:
+
+```powershell
+sads secret set ci-bot-key            # the shared key, typed once
+sads notify add ci-bot --kind json --url-ref env://SADS_CI_HOOK `
+  --event mission.delivered --event task.failed --signing-key secret://ci-bot-key
+sads notify test ci-bot
+```
+
+The receiver checks the signature on the exact bytes it received:
+
+```python
+import hashlib, hmac
+
+
+def is_from_sads(body: bytes, header: str, key: bytes) -> bool:
+    expected = "sha256=" + hmac.new(key, body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, header)  # header: X-SADS-Signature
+```
+
+A notice is sent at most once. A program that must not miss anything reads `GET /api/v1/events?after=<seq>` instead, using the `seq` of the last notice it received.
+
+## 6. Where things live
 
 | Kind | Where |
 |---|---|
 | A project's contract (gates, write scopes, instructions) | `.sads/project.yaml` in the project, versioned with it |
 | What agents learned about a project | `.sads/knowledge/*.md` in the project |
 | Providers, keys, budgets | `SADS_HOME/config/providers.yaml`, keys as `secret://` or `env://` references |
+| Webhooks | `SADS_HOME/config/notifications.yaml`, addresses as `secret://` or `env://` references |
 | Runs, logs, database | `SADS_HOME`, never in your repositories |
 
 SADS never pushes and never merges into your main branch on its own: delivery always waits for your approval.

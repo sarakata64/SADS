@@ -156,6 +156,10 @@ Some failures are not the task's fault. SADS then waits instead of spending the 
 
 If another provider in `providers.yaml` can do the work, SADS uses it during the pause. `sads doctor` lists every pause with what to do.
 
+### Tell the team in its chat
+
+On **Settings → Team notifications**, add a webhook: a name, the service (Slack, Microsoft Teams, Discord, or another program as JSON), the webhook address the service gave you, and what it should receive: **Needs you** (a plan or an approval waits, a task asks for help), **Finished** (a mission completed, failed, was delivered or cancelled), **Problems** (a task failed, a provider paused, a budget was reached). **Send a test** checks it at once. The address is kept in the computer's keychain and is never shown again. The scheduler posts the messages within about 10 seconds; each says what happened and links to the page in the dashboard. Details: [Configuration, section 10](configuration.md#10-team-notifications-notificationsyaml).
+
 ## 8. Day-to-day commands
 
 | Task | Command |
@@ -165,6 +169,7 @@ If another provider in `providers.yaml` can do the work, SADS uses it during the
 | Find what blocks progress | `sads doctor` |
 | Run a project's gates yourself, or in CI | `sads project check <path>` |
 | Use a provider again after topping it up | `sads provider resume <id>` |
+| Post to a team chat | `sads notify add team --kind slack`, then `sads notify test team` |
 | Start a new project | `sads project init <path> --template static-web` (`sads project templates` lists them) |
 | List projects, missions, tasks | `sads project list`, `sads mission list`, `sads task list` |
 | Cancel | `sads mission cancel <id>`, `sads task cancel <id>` |

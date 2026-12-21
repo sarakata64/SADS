@@ -50,6 +50,10 @@ def _register_work_commands() -> None:
     mission_app.command("plan-auto")(plan_auto)
     app.command("run")(run_scheduler)
 
+    from sads.cli_notify import notify_app
+
+    app.add_typer(notify_app, name="notify")
+
     from sads.cli_ops import backup_app
 
     app.add_typer(backup_app, name="backup")

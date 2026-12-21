@@ -9,6 +9,7 @@ import {
 } from "../notify";
 import { SchedulerCard } from "../scheduler";
 import { Loading, Section, useData } from "../ui";
+import { WebhooksCard } from "../webhooks";
 
 export function Settings() {
   const { t, lang, setLang } = useI18n();
@@ -68,6 +69,7 @@ export function Settings() {
         {t("nav.providers")}
       </a>
     </Section>
+    <WebhooksCard />
     </div>
   );
 }

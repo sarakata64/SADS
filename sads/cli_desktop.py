@@ -345,6 +345,7 @@ def doctor_command() -> None:
     from sads.ops.doctor import (
         Level,
         check_installation,
+        check_notifications,
         check_providers,
         check_services,
         check_work,
@@ -372,6 +373,7 @@ def doctor_command() -> None:
             with create_session_factory(engine)() as s:
                 findings += check_providers(settings, s)
                 findings += check_services(settings, s, api_alive=_api_alive)
+                findings += check_notifications(settings, s)
                 findings += check_work(s)
     except SQLAlchemyError as exc:
         findings.append(Finding("database", Level.FAIL, f"unreachable: {exc}", "sads init"))

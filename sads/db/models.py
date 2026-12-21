@@ -326,6 +326,22 @@ class SchedulerHeartbeat(Base):
     active: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class NotificationCursor(Base):
+    """How far each webhook has read the event log, and how its last delivery went.
+
+    A webhook seen for the first time starts at the newest event: it never receives the
+    history. The cursor moves before anything is sent, so a notice is sent at most once."""
+
+    __tablename__ = "notification_cursors"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+    last_ok_at: Mapped[datetime | None] = mapped_column(default=None)
+    last_error: Mapped[str | None] = mapped_column(String(500), default=None)
+    last_error_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
 # Tables created by raw SQL in migrations (FTS5 and its shadow tables): autogenerate
 # must not try to drop them.
 RAW_TABLE_PREFIXES = ("knowledge_fts",)

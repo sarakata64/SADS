@@ -331,6 +331,7 @@ def run_scheduler(
     from sads.core.enums import TaskState
     from sads.core.logging import configure_logging
     from sads.db.session import create_db_engine, create_session_factory
+    from sads.notify.relay import Relay
     from sads.orchestrator.dispatch import AgentStage, create_agent_services
     from sads.orchestrator.integrate import IntegrationStage
     from sads.orchestrator.quality import GatingStage, ReviewStage
@@ -369,10 +370,15 @@ def run_scheduler(
             f"scheduler {scheduler.worker_id} running "
             f"(up to {scheduler.config.max_concurrency} tasks at once); Ctrl+C to stop"
         )
+        # Webhook notices go out next to the scheduling, never in its way.
+        relay = asyncio.create_task(Relay(settings, factory).run_forever(stop))
         try:
             await scheduler.run_forever(stop)
         finally:
+            stop.set()
             await scheduler.drain()
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(relay, timeout=15)
 
     try:
         asyncio.run(main())

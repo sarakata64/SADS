@@ -91,6 +91,12 @@ Binding to anything other than a loopback address needs `sads serve --allow-remo
 | POST | `/scheduler/start` | Start a scheduler next to the API when none is running (409 otherwise) |
 | POST | `/providers/{id}/resume` | End a provider's pause now; returns `{"woken": n}`, the tasks that were waiting for it |
 | GET | `/roles` | Roles a plan can use (name, title, description, read-only) |
+| GET | `/notifications` | Webhooks (name, kind, reference, events, projects, on/off, last delivery or last error), groups and kinds, message language, where links point. Never an address |
+| POST | `/notifications/webhooks` | `{"name", "kind", "url" or "url_ref", "events", "projects", "signing_key"}`. A `url` is checked (`https://`) and kept in the OS keychain |
+| PATCH | `/notifications/webhooks/{name}` | `{"enabled", "events", "projects"}` (any of them) |
+| DELETE | `/notifications/webhooks/{name}` | Remove it, and the address SADS stored for it |
+| POST | `/notifications/webhooks/{name}/test` | Send a test notice now: `{"ok": true}` or `{"ok": false, "error": "..."}` |
+| PUT | `/notifications/settings` | `{"language": "en" or "fr", "dashboard_url": "..." or null}` |
 | POST | `/providers/{id}/models/{model}/test` | Live check of one model |
 | GET | `/knowledge?project=`, `/knowledge/search?q=&project=`, `/knowledge/{id}` | Read, scoped to global plus that project |
 | PUT | `/knowledge/{id}` | Edit a lesson |

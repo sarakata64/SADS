@@ -77,13 +77,38 @@ L'API n'écoute que sur 127.0.0.1. Le jeton donne le contrôle complet de SADS :
 
 Le WebSocket `/api/v1/ws` diffuse chaque événement au moment où il se produit (changements d'état des tâches, exécutions, approbations, pauses de fournisseur), pour un script qui doit y réagir.
 
-## 5. Où se trouve quoi
+## 5. Prévenir d'autres outils
+
+Les webhooks envoient une notification quand un plan ou une approbation attend, qu'une mission se termine ou que le travail s'arrête ([Configuration, section 10](../configuration.md#10-team-notifications-notificationsyaml), en anglais). Slack, Microsoft Teams et Discord reçoivent un message qu'ils affichent tel quel. Tout autre programme reçoit du JSON, signé si vous donnez une clé :
+
+```powershell
+sads secret set ci-bot-key            # la clé partagée, saisie une fois
+sads notify add ci-bot --kind json --url-ref env://SADS_CI_HOOK `
+  --event mission.delivered --event task.failed --signing-key secret://ci-bot-key
+sads notify test ci-bot
+```
+
+Le destinataire vérifie la signature sur les octets exacts qu'il a reçus :
+
+```python
+import hashlib, hmac
+
+
+def is_from_sads(body: bytes, header: str, key: bytes) -> bool:
+    expected = "sha256=" + hmac.new(key, body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, header)  # header : X-SADS-Signature
+```
+
+Une notification est envoyée au plus une fois. Un programme qui ne doit rien manquer lit plutôt `GET /api/v1/events?after=<seq>`, avec le `seq` de la dernière notification reçue.
+
+## 6. Où se trouve quoi
 
 | Quoi | Où |
 |---|---|
 | Le contrat d'un projet (gates, zones d'écriture, consignes) | `.sads/project.yaml` dans le projet, versionné avec lui |
 | Ce que les agents ont appris sur un projet | `.sads/knowledge/*.md` dans le projet |
 | Fournisseurs, clés, budgets | `SADS_HOME/config/providers.yaml`, clés sous forme de références `secret://` ou `env://` |
+| Webhooks | `SADS_HOME/config/notifications.yaml`, adresses sous forme de références `secret://` ou `env://` |
 | Exécutions, journaux, base de données | `SADS_HOME`, jamais dans vos dépôts |
 
 SADS ne pousse jamais rien et ne fusionne jamais dans votre branche principale de lui-même : la livraison attend toujours votre approbation.

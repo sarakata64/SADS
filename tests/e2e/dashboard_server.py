@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import ClassVar
 
 GIT = ["git", "-c", "user.name=SADS E2E", "-c", "user.email=e2e@example.invalid"]
 
@@ -293,6 +294,7 @@ def main() -> None:
         os.environ[key] = "e2e@example.invalid"
     os.environ["SADS_E2E_REPOS"] = str(home.parent / "repos")
     seed(home)
+    _memory_keychain()  # webhook addresses typed in the browser must not reach the real one
 
     import uvicorn
 
@@ -310,6 +312,28 @@ def main() -> None:
     )
 
 
+def _memory_keychain() -> None:
+    import keyring
+    from keyring.backend import KeyringBackend
+    from keyring.errors import PasswordDeleteError
+
+    class Memory(KeyringBackend):
+        priority = 1  # type: ignore[assignment]
+        store: ClassVar[dict[tuple[str, str], str]] = {}
+
+        def get_password(self, service: str, username: str) -> str | None:
+            return self.store.get((service, username))
+
+        def set_password(self, service: str, username: str, password: str) -> None:
+            self.store[(service, username)] = password
+
+        def delete_password(self, service: str, username: str) -> None:
+            if self.store.pop((service, username), None) is None:
+                raise PasswordDeleteError(username)
+
+    keyring.set_keyring(Memory())
+
+
 def _test_router(settings: object) -> object:
     """Test-only route (behind the bearer token): a fresh one-time sign-in code, as
     'sads open' would make, so the browser test can follow a sign-in link."""
@@ -324,6 +348,19 @@ def _test_router(settings: object) -> object:
     @router.post("/e2e/login-code")
     def login_code() -> dict[str, str]:
         return {"code": create_login_code(settings)}
+
+    import contextlib
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # run as a script
+    from tests.helpers.webhook import webhook_receiver
+
+    keep = contextlib.ExitStack()  # held by the router: the receiver lives as long as it
+    receiver = keep.enter_context(webhook_receiver())
+
+    @router.get("/e2e/hook")
+    def hook() -> dict[str, object]:
+        """A webhook receiver on this machine, and what it has received."""
+        return {"url": receiver.url, "received": receiver.received}
 
     @router.post("/e2e/heartbeat")
     def heartbeat() -> dict[str, bool]:
@@ -344,6 +381,7 @@ def _test_router(settings: object) -> object:
         engine.dispose()
         return {"ok": True}
 
+    router.state_keep = keep  # type: ignore[attr-defined]
     return router
 
 

@@ -241,6 +241,33 @@ export interface SchedulerState {
   workers: SchedulerWorker[];
   started_from_dashboard: boolean;
 }
+export type WebhookKind = "slack" | "teams" | "discord" | "json";
+export interface WebhookView {
+  name: string;
+  kind: WebhookKind;
+  url_ref: string;
+  events: string[];
+  projects: string[];
+  enabled: boolean;
+  signed: boolean;
+  last_ok_at: string | null;
+  last_error: string | null;
+  last_error_at: string | null;
+}
+export interface NotificationsState {
+  language: "en" | "fr";
+  dashboard_url: string | null;
+  links_to: string;
+  groups: Record<string, string[]>;
+  kinds: string[];
+  webhooks: WebhookView[];
+}
+export interface WebhookNew {
+  name: string;
+  kind: WebhookKind;
+  url: string;
+  events: string[];
+}
 export interface ProviderPause {
   reason: "credit" | "usage_limit" | "rate_limit" | "outage" | "network";
   since: string;
@@ -433,6 +460,16 @@ export const api = {
       `/providers/${encodeURIComponent(id)}`,
       change,
     ),
+  notifications: () => request<NotificationsState>("GET", "/notifications"),
+  addWebhook: (hook: WebhookNew) => request<NotificationsState>("POST", "/notifications/webhooks", hook),
+  changeWebhook: (name: string, change: { enabled?: boolean; events?: string[] }) =>
+    request<NotificationsState>("PATCH", `/notifications/webhooks/${encodeURIComponent(name)}`, change),
+  removeWebhook: (name: string) =>
+    request<NotificationsState>("DELETE", `/notifications/webhooks/${encodeURIComponent(name)}`),
+  testWebhook: (name: string) =>
+    request<{ ok: boolean; error: string | null }>("POST", `/notifications/webhooks/${encodeURIComponent(name)}/test`),
+  notificationSettings: (change: { language?: "en" | "fr"; dashboard_url?: string | null }) =>
+    request<NotificationsState>("PUT", "/notifications/settings", change),
   scheduler: () => request<SchedulerState>("GET", "/scheduler"),
   pauseScheduler: () => request<SchedulerState>("POST", "/scheduler/pause"),
   resumeScheduler: () => request<SchedulerState>("POST", "/scheduler/resume"),

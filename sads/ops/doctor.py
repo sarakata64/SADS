@@ -238,6 +238,41 @@ def check_services(
     return out
 
 
+def check_notifications(settings: Settings, session: Session) -> list[Finding]:
+    """Webhooks whose last delivery failed, or a file that does not validate."""
+    from sads.core.errors import ConfigurationError
+    from sads.notify.config import load_notifications, notifications_path
+    from sads.notify.relay import webhook_status
+
+    try:
+        config = load_notifications(settings.home)
+    except ConfigurationError as exc:
+        return [
+            Finding(
+                "notifications", Level.FAIL, str(exc), f"fix {notifications_path(settings.home)}"
+            )
+        ]
+    hooks = [w for w in config.webhooks if w.enabled]
+    if not hooks:
+        return []
+    status = webhook_status(session, [w.name for w in hooks])
+    out: list[Finding] = []
+    for hook in hooks:
+        error = status[hook.name]["last_error"]
+        if error:
+            out.append(
+                Finding(
+                    f"webhook:{hook.name}",
+                    Level.WARN,
+                    error,
+                    f"check its address, then: sads notify test {hook.name}",
+                )
+            )
+        else:
+            out.append(Finding(f"webhook:{hook.name}", Level.OK, f"{hook.kind}, working"))
+    return out
+
+
 def check_work(session: Session, *, now: datetime | None = None) -> list[Finding]:
     now = now or utcnow()
     out: list[Finding] = []

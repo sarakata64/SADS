@@ -15,6 +15,7 @@ This page lists **every setting of SADS** in one place: what it does, its defaul
 | 7 | Project knowledge | `.sads/knowledge/*.md` in the project repository | One project | After `sads knowledge reindex --project <name>` or a reload |
 | 8 | Command options | `sads serve`, `sads run`, … | That command | Immediately |
 | 9 | Dashboard | The browser | That browser | Immediately |
+| 10 | Team notifications | `<SADS_HOME>/config/notifications.yaml` | This machine | `sads run`: within 10 seconds (the file is read on every round) |
 
 ---
 
@@ -40,6 +41,7 @@ Every setting below is read from an environment variable prefixed `SADS_`. A `.e
 |---|---|
 | `sads.db` | Projects, missions, tasks, runs, gate results, approvals, audit chain, knowledge |
 | `config/providers.yaml` | Your models (section 2) |
+| `config/notifications.yaml` | Your webhooks (section 10). Addresses are references only |
 | `config/api_token` | API token, created by `sads init` (owner-only file). Show it with `sads token show`. Delete it to rotate the token |
 | `logs/<channel>/` | JSON-lines logs for `application`, `agents`, `providers` and `security`. Each file rotates at 10 MB and keeps 5 old files |
 | `logs/gates/` | Gate logs: evidence, never rotated |
@@ -352,11 +354,73 @@ What you can change from the dashboard while SADS runs, with the matching comman
 | Switch a provider on or off, set or remove its daily budget | Providers page | `sads provider set <id> --enable/--disable`, `--budget N`, `--no-budget` | `providers.yaml`, rewritten in place (comments are not kept; the previous file is `providers.yaml.bak`). A running scheduler picks it up at its next routing, without restarting |
 | End a provider's pause | Providers page or Overview: **Resume now** | `sads provider resume <id>` | Event `provider.resumed` |
 
+| Add, test, switch off or remove a webhook; the language of its messages | Settings: **Team notifications** | `sads notify add`, `test`, `enable`, `disable`, `remove` | `notifications.yaml` (previous file: `notifications.yaml.bak`); addresses in the OS keychain |
+
 Everything else (models, keys, new providers, project gates) stays in the files, where it is reviewed and versioned.
 
 ---
 
-## 10. Docker
+## 10. Team notifications: `notifications.yaml`
+
+SADS can post a short message to a team chat (Slack, Microsoft Teams, Discord) or to any program when something needs a person, a mission ends, or work stops. The scheduler (`sads run`) sends them: when no scheduler runs, nothing is sent. Add webhooks from **Settings → Team notifications**, or with `sads notify add`.
+
+```yaml
+language: en                          # en or fr: the language of the messages
+dashboard_url: https://sads.example   # links in the messages start here (default: http://<SADS_API_HOST>:<SADS_API_PORT>)
+webhooks:
+  - name: team                        # lowercase letters, digits, - and _
+    kind: slack                       # slack, teams, discord or json
+    url: secret://webhook-team        # a reference, never the address itself
+    events: [needs_you, finished, problems]
+    projects: []                      # project names or ids; empty: every project
+    enabled: true
+  - name: ci-bot
+    kind: json
+    url: env://SADS_CI_HOOK
+    events: [mission.delivered, task.failed]
+    signing_key: secret://ci-bot-key  # json only: signs each body with HMAC-SHA256
+```
+
+**Why a reference.** Whoever has a webhook address can post to the channel, so the address is a secret. `url` is `secret://name` (OS keychain) or `env://VAR`, as for provider keys. An address typed in the dashboard, or at the prompt of `sads notify add`, goes to the keychain as `webhook-<name>`, and removing the webhook deletes it. The address must start with `https://`; `http://` is accepted only for this machine (a local relay).
+
+**What is sent.** A title, one sentence, the project name and a link to the dashboard. Mission goals and task titles are shortened to 200 characters. Transcripts, diffs, tool output and error text are never sent.
+
+| Group | Kinds of notice |
+|---|---|
+| `needs_you` | `mission.plan_ready` (a plan waits for approval), `approval.requested`, `task.needs_human` |
+| `finished` | `mission.completed`, `mission.failed`, `mission.delivered`, `mission.cancelled`, `mission.planning_failed` |
+| `problems` | `task.failed`, `provider.paused` (out of credit, usage limit, outage…), `budget.reached` |
+
+`events` takes groups, kinds, or both. The default is the three groups.
+
+**Formats.** `slack`: an Incoming Webhook. `teams`: a Teams workflow ("Post to a channel when a webhook request is received"), which takes an Adaptive Card. `discord`: a channel webhook; mentions are disabled. `json`: any HTTPS endpoint receives:
+
+```json
+{"kind": "mission.delivered", "seq": 812, "ts": "2026-12-21T09:30:00+00:00",
+ "project_id": "…", "project": "my-app", "title": "Mission delivered",
+ "text": "Add CSV export (to main, commit 3f2a9c1e0b)",
+ "link": "https://sads.example/#/missions/…", "mission_id": "…"}
+```
+
+with the headers `X-SADS-Event: <kind>` and, when `signing_key` is set, `X-SADS-Signature: sha256=<hex>`: the HMAC-SHA256 of the exact body with that key.
+
+**Delivery rules.**
+
+| Rule | Value |
+|---|---|
+| How often the scheduler looks for new events | Every 10 seconds |
+| A new webhook | Starts at the newest event: it never receives the history |
+| Retries | 3 attempts for network errors, HTTP 429 (honouring `Retry-After` up to 30 s) and 5xx. A 4xx is not retried |
+| Delivery | At most once: a notice whose attempts all failed is not sent again. The failure shows on the Settings page and in `sads notify list`, and is recorded as a `notify.failed` event (without the address) |
+| Missing address (`env://` not set, keychain entry gone) | Nothing is sent and the events wait, up to 24 hours |
+| Events older than 24 hours | Skipped (for example after the machine was off) |
+| More than 20 notices at once for one webhook | 19 are sent, then one "N more notices" |
+
+Commands: `sads notify list`, `sads notify add <name> --kind slack [--url-ref env://VAR] [--event needs_you ...] [--project my-app]`, `sads notify test <name>`, `sads notify enable|disable <name>`, `sads notify remove <name>`.
+
+---
+
+## 11. Docker
 
 The image sets `SADS_HOME=/data` and `SADS_API_HOST=0.0.0.0`; the API port is still `SADS_API_PORT` (8765).
 

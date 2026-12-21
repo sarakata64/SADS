@@ -8,7 +8,7 @@ SADS (Sarakata Agentic Development System) est une plateforme locale qui confie 
 |---|---|
 | [Tutoriel : un site vitrine pas à pas](tutoriel-site-vitrine.md) | Tout faire une première fois, de l'installation à la livraison, avec chaque commande expliquée |
 | [Tutoriel : une application desktop en C++](tutoriel-app-stock-cpp.md) | Un second projet, compilé : gates CMake, architecture donnée aux agents, essai du programme avant livraison |
-| [Intégration](integration.md) | Faire entrer un dépôt existant, lancer les contrôles de SADS en CI (`sads project check`), piloter SADS par des scripts |
+| [Intégration](integration.md) | Faire entrer un dépôt existant, lancer les contrôles de SADS en CI (`sads project check`), piloter SADS par des scripts, prévenir Slack, Teams, Discord ou tout programme (webhooks) |
 | [Guide d'utilisation](guide-utilisateur.md) | Comprendre les notions et le cycle d'une mission, et retrouver les commandes courantes |
 
 ## Démarrage en cinq commandes
