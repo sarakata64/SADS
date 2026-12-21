@@ -262,6 +262,12 @@ const en = {
   "ev.projectRegistered": "Project {name} registered",
   "ev.projectReloaded": "Project configuration reloaded (commit {sha})",
   "overview.lastHour": "Last hour",
+  "task.role": "Role",
+  "task.branch": "Branch",
+  "task.mission": "Mission",
+  "task.noBranch": "not created yet (made when the task starts)",
+  "task.dependsOn": "Waits for",
+  "task.waitingHelp": "This task starts on its own once every task above is done.",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -533,6 +539,12 @@ const fr: Messages = {
   "ev.projectRegistered": "Projet {name} enregistré",
   "ev.projectReloaded": "Configuration du projet rechargée (commit {sha})",
   "overview.lastHour": "Dernière heure",
+  "task.role": "Rôle",
+  "task.branch": "Branche",
+  "task.mission": "Mission",
+  "task.noBranch": "pas encore créée (elle l'est au démarrage de la tâche)",
+  "task.dependsOn": "Attend",
+  "task.waitingHelp": "Cette tâche démarrera d'elle-même quand toutes les tâches ci-dessus seront terminées.",
 };
 
 export type Lang = "en" | "fr";

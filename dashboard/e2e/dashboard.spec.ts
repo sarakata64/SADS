@@ -108,6 +108,26 @@ test("mission board, dependencies and a task's evidence", async ({ page }) => {
   await expect(page.getByTestId("gate-log")).toContainText("FAILED test_price.py::test_vat");
 });
 
+test("a waiting task names what it waits for, in French too", async ({ page }) => {
+  await login(page);
+  await page.getByRole("link", { name: "Missions & tasks" }).click();
+  await page.getByTestId("mission-list").getByText("Raise prices by 20 percent").click();
+  await page.getByTestId("board").getByText("Show the new prices").click();
+  const facts = page.locator(".facts").first();
+  await expect(facts).toContainText("Branch");
+  await expect(facts).toContainText("not created yet");
+  const prerequisites = page.getByTestId("prerequisites");
+  await expect(prerequisites).toContainText("Update the price API");
+  await expect(prerequisites).toContainText("starts on its own");
+  await prerequisites.getByRole("link", { name: "Update the price API" }).click();
+  await expect(page.getByLabel("last-error")).toContainText("gate 'unit' failed");
+  await page.goBack();
+  await page.getByLabel("Language").selectOption("fr");
+  await expect(page.locator(".facts").first()).toContainText("Rôle");
+  await expect(page.getByTestId("prerequisites")).toContainText("démarrera d'elle-même");
+  await page.getByLabel("Langue").selectOption("en");
+});
+
 test("requeueing a task updates it and streams the event live", async ({ page }) => {
   await login(page);
   await page.getByRole("link", { name: "Missions & tasks" }).click();

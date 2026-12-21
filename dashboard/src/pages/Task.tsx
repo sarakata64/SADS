@@ -44,15 +44,35 @@ export function TaskPage({ id }: { id: string }) {
                 <Badge value={task_.state} /> {t("tasks.attempt")} {task_.attempt}/
                 {task_.max_attempts}
               </dd>
-              <dt>role</dt>
+              <dt>{t("task.role")}</dt>
               <dd>{task_.role}</dd>
-              <dt>branch</dt>
+              <dt>{t("task.branch")}</dt>
               <dd>
-                <code>{task_.branch ?? "—"}</code> @ <code>{short(task_.head_commit)}</code>
+                {task_.branch ? (
+                  <>
+                    <code>{task_.branch}</code>
+                    {task_.head_commit ? (
+                      <>
+                        {" @ "}
+                        <code>{short(task_.head_commit)}</code>
+                      </>
+                    ) : null}
+                  </>
+                ) : (
+                  <span className="muted">{t("task.noBranch")}</span>
+                )}
               </dd>
+              {task_.depends_on && task_.depends_on.length > 0 ? (
+                <>
+                  <dt>{t("task.dependsOn")}</dt>
+                  <dd>
+                    <Prerequisites ids={task_.depends_on} waiting={task_.state === "pending"} />
+                  </dd>
+                </>
+              ) : null}
               {task_.mission_id ? (
                 <>
-                  <dt>mission</dt>
+                  <dt>{t("task.mission")}</dt>
                   <dd>
                     <a href={`#/missions/${task_.mission_id}`}>{short(task_.mission_id)}</a>
                   </dd>
@@ -104,6 +124,27 @@ export function TaskPage({ id }: { id: string }) {
           {(rows) => <GateTable rows={rows} />}
         </Loading>
       </Section>
+    </div>
+  );
+}
+
+function Prerequisites({ ids, waiting }: { ids: string[]; waiting: boolean }) {
+  const { t } = useI18n();
+  const deps = useData(() => Promise.all(ids.map((id) => api.task(id))), [ids.join(",")]);
+  const list = deps.data ?? [];
+  const open = list.filter((d) => d.state !== "done");
+  return (
+    <div data-testid="prerequisites">
+      <ul className="deps">
+        {list.map((d) => (
+          <li key={d.id}>
+            <Badge value={d.state} /> <a href={`#/tasks/${d.id}`}>{d.title}</a>
+          </li>
+        ))}
+      </ul>
+      {waiting && deps.data && open.length > 0 ? (
+        <p className="muted">{t("task.waitingHelp")}</p>
+      ) : null}
     </div>
   );
 }

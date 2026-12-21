@@ -230,3 +230,4 @@ a:hover .graph-box, a:focus .graph-box { stroke-width: 2.5; }
   .split { flex-direction: column; }
   .narrow { width: 100%; }
 }
+.deps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
