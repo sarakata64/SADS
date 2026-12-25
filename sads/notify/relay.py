@@ -2,10 +2,14 @@
 
 It runs next to the scheduler (``sads run``). Each webhook has its own cursor in the
 database. A round takes the events after the cursor and moves the cursor in one write
-transaction, then sends, so several scheduler processes never send the same notice twice.
-The price is "at most once": a notice whose sending failed after its retries is not sent
-again. The failure is kept on the cursor (shown by the dashboard and ``sads notify list``)
-and recorded as a ``notify.failed`` event.
+transaction, then sends, so several scheduler processes never claim the same event twice.
+
+A notice whose sending failed (after the quick retries of ``deliver``) is kept in
+``notification_retries`` and sent again later: after 1 min, 5 min, 15 min, 1 h, 3 h and
+6 h, for at most ``MAX_AGE``. Each failure is kept on the cursor (shown by the dashboard
+and ``sads notify list``) and recorded as a ``notify.failed`` event, whose ``retry_at`` is
+``null`` once SADS gives up. A retry being sent is leased for ``LEASE``, so two processes
+do not send it together. A receiver that answered too late may get a notice twice.
 
 A webhook seen for the first time starts at the newest event. Events older than
 ``MAX_AGE`` are skipped (for example after the machine was off for a day), and one round
@@ -19,16 +23,17 @@ import contextlib
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
+from typing import Any
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from sads.core.errors import ConfigurationError, SADSError
 from sads.core.settings import Settings
-from sads.db.models import Event, NotificationCursor
+from sads.db.models import Event, NotificationCursor, NotificationRetry
 from sads.db.session import write_session
 from sads.db.types import utcnow
 from sads.notify.config import NotificationsFile, Webhook, load_notifications
@@ -42,6 +47,10 @@ INTERVAL_S = 10.0
 BATCH = 500
 MAX_PER_ROUND = 20
 MAX_AGE = timedelta(hours=24)
+BACKOFF: tuple[timedelta, ...] = tuple(
+    timedelta(seconds=s) for s in (60, 300, 900, 3600, 3 * 3600, 6 * 3600)
+)
+LEASE = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
@@ -54,6 +63,26 @@ class Delivery:
 
 def dashboard_url(settings: Settings, config: NotificationsFile) -> str:
     return config.dashboard_url or f"http://{settings.api_host}:{settings.api_port}"
+
+
+def _dump(notice: Notice) -> dict[str, Any]:
+    data = asdict(notice)
+    data["ts"] = notice.ts.isoformat() if notice.ts else None
+    return data
+
+
+def _load(data: dict[str, Any]) -> Notice:
+    values = dict(data)
+    values["ts"] = datetime.fromisoformat(values["ts"]) if values.get("ts") else None
+    return Notice(**values)
+
+
+def next_try(attempts: int, first_failed_at: datetime, now: datetime) -> datetime | None:
+    """When to send a notice again after ``attempts`` failures, or ``None``: give up."""
+    if attempts > len(BACKOFF):
+        return None
+    at = now + BACKOFF[attempts - 1]
+    return at if at <= first_failed_at + MAX_AGE else None
 
 
 def _record_failure(session: Session, hook: str, error: str, now: datetime) -> None:
@@ -102,7 +131,23 @@ class Relay:
         except ConfigurationError as exc:
             log.warning("notifications.yaml is not valid: %s", exc)
             return []
+        self._forget_removed([hook.name for hook in config.webhooks])
         return [self.serve(config, hook) for hook in config.webhooks if hook.enabled]
+
+    def _forget_removed(self, names: list[str]) -> None:
+        """Drop the retries of webhooks that are no longer in the file."""
+        with self.sf() as session:
+            stale = session.scalar(
+                select(func.count())
+                .select_from(NotificationRetry)
+                .where(NotificationRetry.webhook.not_in(names))
+            )
+        if stale:
+            with write_session(self.sf) as session:
+                session.execute(
+                    delete(NotificationRetry).where(NotificationRetry.webhook.not_in(names))
+                )
+                session.commit()
 
     def serve(self, config: NotificationsFile, hook: Webhook) -> Delivery:
         now = self.clock()
@@ -114,18 +159,57 @@ class Relay:
                 _record_failure(session, hook.name, str(exc), now)
                 session.commit()
             return Delivery(hook.name, 0, 0, str(exc))
-        notices = self._claim(config, hook, now)
-        sent, errors = 0, []
-        for notice in notices:
+        work: list[tuple[int | None, Notice]] = [
+            *self._due(hook.name, now),
+            *((None, n) for n in self._claim(config, hook, now)),
+        ]
+        outcomes: list[tuple[int | None, Notice, str | None]] = []
+        for retry_id, notice in work:
             try:
                 deliver(hook, notice, client=self.client, sleep=self.sleep)
-                sent += 1
+                outcomes.append((retry_id, notice, None))
             except (DeliveryError, SADSError) as exc:
-                errors.append((notice, str(exc)))
-        if notices:
-            self._report(hook.name, sent, errors)
-        error = errors[-1][1] if errors else None
-        return Delivery(hook.name, sent, len(errors), error)
+                outcomes.append((retry_id, notice, str(exc)))
+        if outcomes:
+            self._report(hook.name, outcomes)
+        errors = [error for _, _, error in outcomes if error]
+        return Delivery(
+            hook.name, len(outcomes) - len(errors), len(errors), errors[-1] if errors else None
+        )
+
+    def _due(self, name: str, now: datetime) -> list[tuple[int, Notice]]:
+        """The retries of ``name`` whose time has come, leased to this process. Those
+        too old are given up."""
+        with write_session(self.sf) as session:
+            rows = session.scalars(
+                select(NotificationRetry)
+                .where(NotificationRetry.webhook == name, NotificationRetry.next_at <= now)
+                .order_by(NotificationRetry.id)
+                .limit(MAX_PER_ROUND)
+            ).all()
+            due: list[tuple[int, Notice]] = []
+            for row in rows:
+                if row.first_failed_at < now - MAX_AGE:  # for example a webhook switched off
+                    notice = _load(row.notice)
+                    record_event(
+                        session,
+                        "notify.failed",
+                        {
+                            "webhook": name,
+                            "kind": notice.kind,
+                            "seq": notice.seq,
+                            "error": "given up: older than a day",
+                            "attempt": row.attempts,
+                            "retry_at": None,
+                        },
+                        project_id=notice.project_id,
+                    )
+                    session.delete(row)
+                    continue
+                row.next_at = now + LEASE
+                due.append((row.id, _load(row.notice)))
+            session.commit()
+        return due
 
     def _cursor(self, session: Session, name: str, now: datetime) -> NotificationCursor:
         cursor = session.get(NotificationCursor, name)
@@ -165,19 +249,43 @@ class Relay:
             ]
         return notices
 
-    def _report(self, name: str, sent: int, errors: list[tuple[Notice, str]]) -> None:
+    def _report(self, name: str, outcomes: list[tuple[int | None, Notice, str | None]]) -> None:
         now = self.clock()
         with write_session(self.sf) as session:
             cursor = self._cursor(session, name, now)
-            if sent:
+            if any(error is None for _, _, error in outcomes):
                 cursor.last_ok_at = now
-            for notice, error in errors:
+            for retry_id, notice, error in outcomes:
+                row = session.get(NotificationRetry, retry_id) if retry_id is not None else None
+                if error is None:
+                    if row is not None:
+                        session.delete(row)
+                    continue
                 log.warning("notification not delivered: %s", error)
                 _record_failure(session, name, error, now)
+                if row is None:
+                    row = NotificationRetry(
+                        webhook=name, notice=_dump(notice), attempts=0, first_failed_at=now
+                    )
+                    session.add(row)
+                row.attempts += 1
+                row.last_error = error[:500]
+                retry_at = next_try(row.attempts, row.first_failed_at, now)
+                if retry_at is None:
+                    session.delete(row)
+                else:
+                    row.next_at = retry_at
                 record_event(
                     session,
                     "notify.failed",
-                    {"webhook": name, "kind": notice.kind, "seq": notice.seq, "error": error},
+                    {
+                        "webhook": name,
+                        "kind": notice.kind,
+                        "seq": notice.seq,
+                        "error": error,
+                        "attempt": row.attempts,
+                        "retry_at": retry_at.isoformat() if retry_at else None,
+                    },
                     project_id=notice.project_id,
                 )
             session.commit()
@@ -204,14 +312,23 @@ class Relay:
             session.commit()
 
 
-def webhook_status(session: Session, names: list[str]) -> dict[str, dict[str, str | None]]:
+def webhook_status(session: Session, names: list[str]) -> dict[str, dict[str, Any]]:
+    """Per webhook: the last delivery, the last error while it is failing, and how many
+    notices wait to be sent again (``waiting``)."""
+    waiting = dict(
+        session.execute(
+            select(NotificationRetry.webhook, func.count())
+            .where(NotificationRetry.webhook.in_(names))
+            .group_by(NotificationRetry.webhook)
+        ).all()
+    )
     rows = {
         c.name: c
         for c in session.scalars(
             select(NotificationCursor).where(NotificationCursor.name.in_(names))
         )
     }
-    out: dict[str, dict[str, str | None]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for name in names:
         c = rows.get(name)
         failing = (
@@ -225,5 +342,6 @@ def webhook_status(session: Session, names: list[str]) -> dict[str, dict[str, st
             "last_error_at": c.last_error_at.isoformat()
             if failing and c and c.last_error_at
             else None,
+            "waiting": int(waiting.get(name, 0)),
         }
     return out

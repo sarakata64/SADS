@@ -23,7 +23,7 @@ from sads.cli import app as cli
 from sads.core.enums import MissionStatus, TaskState
 from sads.core.errors import ConfigurationError
 from sads.core.settings import Settings
-from sads.db.models import Event, Mission, NotificationCursor, Project, Task
+from sads.db.models import Event, Mission, NotificationCursor, NotificationRetry, Project, Task
 from sads.db.types import utcnow
 from sads.notify.config import (
     NotificationsFile,
@@ -31,10 +31,12 @@ from sads.notify.config import (
     add_webhook,
     load_notifications,
     notifications_path,
+    remove_webhook,
     save_notifications,
+    update_webhook,
 )
 from sads.notify.messages import Notice, notice_for
-from sads.notify.relay import MAX_PER_ROUND, Relay, webhook_status
+from sads.notify.relay import BACKOFF, MAX_PER_ROUND, Relay, webhook_status
 from sads.notify.send import ATTEMPTS, body_for, check_address
 from sads.orchestrator.events import record_event
 from tests.helpers.webhook import Hook, webhook_receiver
@@ -304,7 +306,9 @@ def test_failures_are_retried_then_recorded_without_the_address(
             failed.payload
         )
         assert webhook_status(s, ["team"])["team"]["last_error"] == "webhook 'team': HTTP 503"
-    assert r.round()[0].sent == 0  # at most once: not sent again
+        assert webhook_status(s, ["team"])["team"]["waiting"] == 1
+        assert failed.payload["attempt"] == 1 and failed.payload["retry_at"]
+    assert r.round()[0].sent == 0  # not again at once: the retry waits a minute
 
     with session_factory() as s:
         plan_ready(s, mission(s, goal="second"))
@@ -539,3 +543,216 @@ def test_doctor_reports_a_failing_webhook_and_a_broken_file(
     with session_factory() as s:
         (broken,) = check_notifications(settings, s)
     assert broken.level is Level.FAIL
+
+
+def test_a_failed_notice_is_sent_again_later_then_given_up(
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    receiver: Hook,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOOK_URL", receiver.url)
+    configure(settings)
+    now = [utcnow()]
+    r, _ = relay(settings, session_factory, clock=lambda: now[0])
+    r.round()
+    with session_factory() as s:
+        plan_ready(s, mission(s))
+        s.commit()
+    receiver.statuses = [500] * ATTEMPTS
+    assert r.round()[0].failed == 1
+    count = len(receiver.received)
+    now[0] += timedelta(seconds=30)
+    assert r.round()[0].sent == 0 and len(receiver.received) == count  # not yet
+    now[0] += timedelta(seconds=31)
+    (ok,) = r.round()
+    assert ok.sent == 1 and receiver.received[-1]["kind"] == "mission.plan_ready"
+    with session_factory() as s:
+        assert webhook_status(s, ["team"])["team"] == {
+            "last_ok_at": now[0].isoformat(),
+            "last_error": None,
+            "last_error_at": None,
+            "waiting": 0,
+        }
+
+    # A receiver that keeps failing: sent again after each delay, then given up.
+    with session_factory() as s:
+        plan_ready(s, mission(s, goal="second"))
+        s.commit()
+    receiver.statuses = [500] * 1000
+    assert r.round()[0].failed == 1
+    for delay in BACKOFF:
+        now[0] += delay + timedelta(seconds=1)
+        assert r.round()[0].failed == 1
+    with session_factory() as s:
+        assert s.scalar(select(NotificationRetry)) is None
+        last = s.scalars(
+            select(Event).where(Event.topic == "notify.failed").order_by(Event.seq.desc())
+        ).first()
+        assert last is not None
+        assert last.payload["attempt"] == len(BACKOFF) + 1 and last.payload["retry_at"] is None
+        assert receiver.url not in json.dumps(last.payload)
+    now[0] += timedelta(days=1)
+    assert r.round()[0].failed == 0  # nothing left to send
+
+
+def test_retries_older_than_a_day_or_of_a_removed_webhook_are_dropped(
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    receiver: Hook,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOOK_URL", receiver.url)
+    configure(settings)
+    now = [utcnow()]
+    r, _ = relay(settings, session_factory, clock=lambda: now[0])
+    r.round()
+    with session_factory() as s:
+        plan_ready(s, mission(s))
+        s.commit()
+    receiver.statuses = [500] * ATTEMPTS
+    assert r.round()[0].failed == 1
+
+    # Switched off for more than a day: the waiting notice is given up, not sent late.
+    update_webhook(settings.home, "team", enabled=False)
+    now[0] += timedelta(hours=25)
+    assert r.round() == []
+    update_webhook(settings.home, "team", enabled=True)
+    count = len(receiver.received)
+    assert r.round()[0].sent == 0 and len(receiver.received) == count
+    with session_factory() as s:
+        last = s.scalars(
+            select(Event).where(Event.topic == "notify.failed").order_by(Event.seq.desc())
+        ).first()
+        assert last is not None and last.payload["error"] == "given up: older than a day"
+        assert s.scalar(select(NotificationRetry)) is None
+
+    now[0] = utcnow()  # back to the events' own time
+    with session_factory() as s:
+        plan_ready(s, mission(s, goal="second"))
+        s.commit()
+    receiver.statuses = [500] * ATTEMPTS
+    assert r.round()[0].failed == 1
+    remove_webhook(settings.home, "team")
+    assert r.round() == []
+    with session_factory() as s:
+        assert s.scalar(select(NotificationRetry)) is None
+
+
+def test_the_address_of_a_webhook_can_be_changed(
+    settings: Settings,
+    engine: Engine,
+    receiver: Hook,
+    keychain: dict[tuple[str, str], str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = TestClient(create_app(settings, engine=engine, token=TOKEN))
+    old = "https://hooks.example.test/old"
+    assert (
+        client.post(
+            "/api/v1/notifications/webhooks",
+            headers=H,
+            json={"name": "team", "kind": "slack", "url": old, "events": ["needs_you"]},
+        ).status_code
+        == 201
+    )
+    path = "/api/v1/notifications/webhooks/team"
+    refused = client.patch(path, headers=H, json={"url": "http://hooks.example.test/x"})
+    assert refused.status_code == 400 and keychain[("sads", "webhook-team")] == old
+    both = client.patch(path, headers=H, json={"url": receiver.url, "url_ref": "env://X"})
+    assert both.status_code == 400
+
+    moved = client.patch(path, headers=H, json={"url": receiver.url})
+    assert moved.status_code == 200 and receiver.url not in moved.text
+    (hook,) = moved.json()["webhooks"]
+    assert hook["url_ref"] == "secret://webhook-team" and hook["events"] == ["needs_you"]
+    assert keychain == {("sads", "webhook-team"): receiver.url}
+    assert client.post(f"{path}/test", headers=H).json() == {"ok": True, "error": None}
+
+    # To an environment variable: the address SADS kept is no longer needed.
+    monkeypatch.setenv("TEAM_HOOK", receiver.url)
+    bad = client.patch(path, headers=H, json={"url_ref": "https://hooks.example.test/x"})
+    assert bad.status_code == 400 and keychain
+    to_env = client.patch(path, headers=H, json={"url_ref": "env://TEAM_HOOK"}).json()
+    assert to_env["webhooks"][0]["url_ref"] == "env://TEAM_HOOK" and keychain == {}
+    assert (
+        client.patch("/api/v1/notifications/webhooks/nope", headers=H, json={}).status_code == 404
+    )
+
+    # The same from the command line, typing the address (it is not echoed).
+    runner = CliRunner()
+    out = runner.invoke(cli, ["notify", "address", "team"], input=f"{receiver.url}\n")
+    assert out.exit_code == 0, out.output
+    assert receiver.url not in out.output
+    assert load_notifications(settings.home).webhook("team").url == "secret://webhook-team"
+    assert keychain == {("sads", "webhook-team"): receiver.url}
+    back = runner.invoke(cli, ["notify", "address", "team", "--url-ref", "env://TEAM_HOOK"])
+    assert back.exit_code == 0, back.output
+    assert keychain == {}
+
+
+def alertmanager_body(status: str) -> dict[str, Any]:
+    """What an Alertmanager posts (webhook format, version 4), trimmed to typical fields."""
+    return {
+        "version": "4",
+        "groupKey": '{}:{alertname="SadsProviderPaused"}',
+        "status": status,
+        "receiver": "sads",
+        "groupLabels": {"alertname": "SadsProviderPaused"},
+        "commonLabels": {"alertname": "SadsProviderPaused"},
+        "externalURL": "http://alertmanager:9093",
+        "alerts": [
+            {
+                "status": status,
+                "labels": {
+                    "alertname": "SadsProviderPaused",
+                    "provider": "claude",
+                    "reason": "credit",
+                    "severity": "warning",
+                },
+                "annotations": {"summary": "Provider claude paused (credit) for 15 minutes"},
+                "startsAt": "2026-12-25T10:00:00Z",
+                "endsAt": "0001-01-01T00:00:00Z",
+                "generatorURL": "http://prometheus:9090/graph",
+                "fingerprint": "c0ffee",
+            }
+        ],
+    }
+
+
+def test_prometheus_alerts_reach_the_webhooks_through_sads(
+    settings: Settings,
+    engine: Engine,
+    session_factory: sessionmaker[Session],
+    receiver: Hook,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOOK_URL", receiver.url)
+    configure(settings, kind="slack", events=["problems"])
+    r, _ = relay(settings, session_factory)
+    r.round()
+    client = TestClient(create_app(settings, engine=engine, token=TOKEN))
+    url = "/api/v1/alerts/prometheus"
+    assert client.post(url, json=alertmanager_body("firing")).status_code == 401
+    got = client.post(url, headers=H, json=alertmanager_body("firing"))
+    assert got.json() == {"received": 1}
+    assert r.round()[0].sent == 1
+    text = receiver.received[-1]["text"]
+    assert text.startswith("*Alert: SadsProviderPaused*")
+    assert "Provider claude paused (credit) for 15 minutes" in text and "#/charts" in text
+
+    client.post(url, headers=H, json=alertmanager_body("resolved"))
+    assert r.round()[0].sent == 1
+    assert receiver.received[-1]["text"].startswith("*Resolved: SadsProviderPaused*")
+    with session_factory() as s:
+        events = s.scalars(select(Event).where(Event.topic == "monitoring.alert")).all()
+        assert [e.payload["status"] for e in events] == ["firing", "resolved"]
+        assert events[0].payload["provider"] == "claude"
+        assert "generatorURL" not in json.dumps(events[0].payload)  # only what people need
+
+    too_many = alertmanager_body("firing")
+    too_many["alerts"] = too_many["alerts"] * 51
+    assert client.post(url, headers=H, json=too_many).status_code == 422
+    unknown = alertmanager_body("firing")
+    unknown["alerts"][0]["status"] = "pending"
+    assert client.post(url, headers=H, json=unknown).status_code == 422

@@ -86,28 +86,60 @@ def provider_set(
         float | None, typer.Option(min=0, help="Daily budget in USD (0 stops it for the day).")
     ] = None,
     no_budget: Annotated[bool, typer.Option(help="Remove the daily budget.")] = False,
+    base_url: Annotated[str | None, typer.Option(help="The API address ('' removes it).")] = None,
+    command: Annotated[str | None, typer.Option(help="The CLI to run ('' removes it).")] = None,
+    timeout: Annotated[int | None, typer.Option(min=5, help="Timeout of one call, s.")] = None,
+    key_ref: Annotated[
+        str | None,
+        typer.Option(help="Where the API key is: env://VAR or secret://name ('' removes it)."),
+    ] = None,
+    key: Annotated[
+        bool, typer.Option("--key", help="Type the API key; it is kept in the OS keychain.")
+    ] = False,
 ) -> None:
-    """Change a provider's switch or daily budget in providers.yaml (kept as .bak)."""
+    """Change a provider's settings in providers.yaml (the previous file is kept as .bak)."""
     from typing import Any
 
-    from sads.providers.config import update_provider
+    from sads.providers.config import (
+        change_provider,
+        forget_key,
+        key_name,
+        load_providers,
+        store_key,
+    )
 
-    kwargs: dict[str, Any] = {}
+    home = Settings().home
+    changes: dict[str, Any] = {}
     if enabled is not None:
-        kwargs["enabled"] = enabled
+        changes["enabled"] = enabled
     if no_budget:
-        kwargs["daily_budget_usd"] = None
+        changes["daily_budget_usd"] = None
     elif budget is not None:
-        kwargs["daily_budget_usd"] = budget
-    if not kwargs:
-        raise _fail(SADSError("nothing to change: use --enable/--disable, --budget or --no-budget"))
+        changes["daily_budget_usd"] = budget
+    for name, value in (("base_url", base_url), ("command", command), ("timeout_s", timeout)):
+        if value is not None:
+            changes[name] = value
+    if key and key_ref is not None:
+        raise _fail(SADSError("use --key or --key-ref, not both"))
+    if key_ref is not None:
+        changes["api_key"] = key_ref
+    if key:
+        changes["api_key"] = f"secret://{key_name(provider_id)}"
+    if not changes:
+        raise _fail(SADSError("nothing to change: see sads provider set --help"))
     try:
-        spec = update_provider(Settings().home, provider_id, **kwargs).providers[provider_id]
+        old = load_providers(home).providers.get(provider_id)
+        change_provider(home, provider_id, changes, dry_run=True)
+        if key:
+            store_key(provider_id, typer.prompt("API key", hide_input=True))
+        spec = change_provider(home, provider_id, changes).providers[provider_id]
     except SADSError as exc:
         raise _fail(exc) from exc
+    if old is not None and "api_key" in changes and spec.api_key != old.api_key:
+        forget_key(provider_id, old.api_key)
     shown = "none" if spec.daily_budget_usd is None else f"${spec.daily_budget_usd:.2f}"
     state = "enabled" if spec.enabled else "disabled"
-    typer.echo(f"{provider_id}: {state}, daily budget {shown}")
+    typer.echo(f"{provider_id}: {state}, daily budget {shown}, key {spec.api_key or 'none'}")
     typer.echo("a running scheduler picks this up on its next routing; no restart needed")
 
 

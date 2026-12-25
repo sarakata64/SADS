@@ -332,6 +332,20 @@ a:hover .graph-box, a:focus .graph-box { stroke-width: 2.5; }
 .hook-fields label { display: flex; flex-direction: column; gap: 4px; }
 .hook-url { flex: 1 1 280px; }
 .hook-url input { width: 100%; }
+.hook-move { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; margin-top: 6px; }
+.hook-move label { display: flex; flex-direction: column; gap: 2px; flex: 1 1 200px; }
+/* provider settings */
+.pv-form { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
+.pv-fields { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+.pv-fields > label { display: flex; flex-direction: column; gap: 4px; }
+.pv-fields > label.pv-check { flex-direction: row; align-items: center; }
+.pv-wide { flex: 1 1 280px; }
+.pv-wide input { width: 100%; }
+.pv-key, .pv-caps { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.pv-key legend, .pv-caps legend { font-weight: 600; margin-bottom: 4px; }
+.pv-key > label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 280px; }
+.pv-key-modes { display: flex; flex-wrap: wrap; gap: 6px 14px; width: 100%; }
+.pv-buttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .hook-groups { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .hook-groups legend { font-weight: 600; margin-bottom: 4px; }
 .hook-groups label { flex-direction: row; align-items: flex-start; }

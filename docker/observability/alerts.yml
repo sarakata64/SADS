@@ -1,5 +1,5 @@
-# Alerts on SADS's figures. Prometheus shows them on http://127.0.0.1:9090/alerts; send
-# them further with an Alertmanager or Grafana alerting if you want.
+# Alerts on SADS's figures. Prometheus shows them on http://127.0.0.1:9090/alerts and the
+# Alertmanager of this stack passes them on to SADS, which posts them to your webhooks.
 groups:
   - name: sads
     rules:

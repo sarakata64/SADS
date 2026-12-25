@@ -6,9 +6,9 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from sads.api.deps import Ctx, ReadSession
+from sads.api.deps import Ctx, ReadSession, WriteSession
 from sads.core.errors import ConfigurationError, SADSError
 from sads.notify.config import (
     DEFAULT_EVENTS,
@@ -24,8 +24,29 @@ from sads.notify.config import (
 )
 from sads.notify.relay import Relay, dashboard_url, webhook_status
 from sads.notify.send import DeliveryError, forget_address, store_address
+from sads.orchestrator.events import record_event
 
 router = APIRouter(tags=["notifications"])
+MAX_ALERTS = 50
+
+
+class AlertIn(BaseModel):
+    """One alert as an Alertmanager sends it (webhook format, version 4)."""
+
+    model_config = ConfigDict(extra="ignore")
+    status: Literal["firing", "resolved"]
+    labels: dict[str, str] = Field(default_factory=dict)
+    annotations: dict[str, str] = Field(default_factory=dict)
+    startsAt: str | None = None  # Alertmanager's own field names
+    endsAt: str | None = None
+    fingerprint: str | None = None
+
+
+class AlertmanagerIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    version: str | None = None
+    status: str | None = None
+    alerts: list[AlertIn] = Field(default_factory=list, max_length=MAX_ALERTS)
 
 
 class WebhookIn(BaseModel):
@@ -43,6 +64,9 @@ class WebhookChange(BaseModel):
     enabled: bool | None = None
     events: list[str] | None = None
     projects: list[str] | None = None
+    # A new address (kept in the OS keychain) or a new reference to it; not both.
+    url: str | None = Field(default=None, max_length=2000)
+    url_ref: str | None = None
 
 
 class SettingsChange(BaseModel):
@@ -132,9 +156,22 @@ def add(body: WebhookIn, ctx: Ctx, session: ReadSession) -> dict[str, Any]:
 def change_webhook(
     name: str, body: WebhookChange, ctx: Ctx, session: ReadSession
 ) -> dict[str, Any]:
+    if body.url is not None and body.url_ref is not None:
+        raise ConfigurationError("give url (the address) or url_ref, not both")
+    old = load_notifications(ctx.settings.home).webhook(name)
+    reference = body.url_ref
+    if body.url is not None:
+        reference = store_address(name, body.url)  # checked first; replaces the old one
     update_webhook(
-        ctx.settings.home, name, enabled=body.enabled, events=body.events, projects=body.projects
+        ctx.settings.home,
+        name,
+        enabled=body.enabled,
+        events=body.events,
+        projects=body.projects,
+        url=reference,
     )
+    if reference is not None and reference != old.url:
+        forget_address(old)  # the address SADS kept before, now unused
     return _view(ctx, session, load_notifications(ctx.settings.home))
 
 
@@ -157,3 +194,32 @@ def test(name: str, ctx: Ctx) -> dict[str, Any]:
     finally:
         relay.close()
     return {"ok": True, "error": None}
+
+
+@router.post("/alerts/prometheus", tags=["monitoring"])
+def receive_alerts(body: AlertmanagerIn, session: WriteSession) -> dict[str, int]:
+    """Receive alerts from an Alertmanager (its ``webhook_configs``) and pass them on to the
+    webhooks that take the "problems" group. Each alert is recorded as a
+    ``monitoring.alert`` event; only its name, state, severity and summary are kept."""
+
+    def cut(value: str | None, size: int = 300) -> str:
+        return (value or "")[:size]
+
+    for alert in body.alerts:
+        record_event(
+            session,
+            "monitoring.alert",
+            {
+                "alertname": cut(alert.labels.get("alertname"), 120) or "alert",
+                "status": alert.status,
+                "severity": cut(alert.labels.get("severity"), 40) or None,
+                "summary": cut(
+                    alert.annotations.get("summary") or alert.annotations.get("description")
+                ),
+                "provider": cut(alert.labels.get("provider"), 64) or None,
+                "fingerprint": cut(alert.fingerprint, 64) or None,
+                "starts_at": cut(alert.startsAt, 40) or None,
+            },
+        )
+    session.commit()
+    return {"received": len(body.alerts)}

@@ -30,7 +30,13 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "mission.cancelled",
         "mission.planning_failed",
     ),
-    "problems": ("task.failed", "provider.paused", "budget.reached"),
+    "problems": (
+        "task.failed",
+        "provider.paused",
+        "budget.reached",
+        "alert.firing",  # from Prometheus, through an Alertmanager (docs/observability.md)
+        "alert.resolved",
+    ),
 }
 NOTICE_KINDS: tuple[str, ...] = tuple(k for kinds in GROUPS.values() for k in kinds)
 DEFAULT_EVENTS: tuple[str, ...] = tuple(GROUPS)
@@ -206,7 +212,9 @@ def update_webhook(
     enabled: bool | None = None,
     events: list[str] | None = None,
     projects: list[str] | None = None,
+    url: str | None = None,
 ) -> Webhook:
+    """Change one webhook; ``url`` is a new reference (env:// or secret://)."""
     load_notifications(home).webhook(name)  # NotFoundError first
 
     def edit(data: dict[str, Any]) -> None:
@@ -218,5 +226,7 @@ def update_webhook(
                     entry["events"] = events
                 if projects is not None:
                     entry["projects"] = projects
+                if url is not None:
+                    entry["url"] = url
 
     return change(home, edit).webhook(name)

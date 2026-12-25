@@ -196,7 +196,7 @@ test("costs and providers", async ({ page }) => {
   await expect(page.getByTestId("cost-total")).toContainText("$0.0123");
   await menu(page, "Providers");
   await expect(page.getByText("local-llm (openai_compat)")).toBeVisible();
-  await expect(page.getByRole("cell", { name: "coder" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "coder", exact: true })).toBeVisible();
   await expect(page.getByText("unverified")).toBeVisible();
 });
 
@@ -487,7 +487,7 @@ test("the scheduler and the providers can be steered from the dashboard", async 
   await page.getByRole("navigation", { name: "main" }).getByRole("link", { name: "Providers" }).click();
   const budget = page.getByRole("spinbutton", { name: "Daily budget" });
   await budget.fill("2.5");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.locator(".budget-form").getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
   const providers = (await api(page, "GET", "/providers")) as { daily_budget_usd: number }[];
   expect(providers[0]?.daily_budget_usd).toBe(2.5);
@@ -528,6 +528,17 @@ test("team notifications can be added, tested, switched and removed", async ({ p
   const received = (await api(page, "GET", "/e2e/hook")) as { received: { text: string }[] };
   expect(received.received.at(-1)?.text).toContain("*Test from SADS*");
 
+  // A new address: typed once, kept in the keychain, never shown again.
+  await row.getByRole("button", { name: "Change the address of team" }).click();
+  await row.getByLabel("New address").fill("http://hooks.example.test/y");
+  await row.getByRole("button", { name: "Save the address" }).click();
+  await expect(row.getByRole("alert")).toContainText("https://");
+  await row.getByLabel("New address").fill(hook.url);
+  await row.getByRole("button", { name: "Save the address" }).click();
+  await expect(row.getByText("New address saved: send a test.")).toBeVisible();
+  await expect(row.getByLabel("New address")).toHaveCount(0);
+  await expect(page.getByText(hook.url)).toHaveCount(0);
+
   await row.getByRole("switch", { name: "Send to team" }).uncheck({ force: true });
   await expect(row.getByRole("switch", { name: "Send to team" })).not.toBeChecked();
   await card.getByLabel("Language of the messages").selectOption("fr");
@@ -567,8 +578,12 @@ test("charts show the period, zoom by dragging, isolate a series and show a tabl
   // Hovering shows the values of that moment; every panel follows the same crosshair.
   const plot = page.getByTestId("panel-runs-plot");
   const box = (await plot.boundingBox())!;
-  await page.mouse.move(box.x + box.width - 3, box.y + box.height / 2);
-  await expect(page.getByTestId("panel-runs-tip")).toContainText("running");
+  // (moved again until the tip shows: the first move can land while the panel still animates)
+  await expect(async () => {
+    await page.mouse.move(box.x + box.width - 6, box.y + box.height / 2);
+    await page.mouse.move(box.x + box.width - 3, box.y + box.height / 2);
+    await expect(page.getByTestId("panel-runs-tip")).toContainText("running", { timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
 
   // Dragging across the plot zooms in; Back returns to the previous range.
   const before = await page.getByTestId("charts-range").textContent();
@@ -588,4 +603,70 @@ test("charts show the period, zoom by dragging, isolate a series and show a tabl
   await page.getByLabel("Group by").selectOption("role");
   await expect(runs.getByRole("button", { name: /security-auditor/ })).toBeVisible();
   await expect(page.getByTestId("panel-runs").getByRole("heading")).toHaveText("Runs started, by role");
+
+  // The address carries the view: opened elsewhere, it shows the same period and grouping.
+  await page.getByRole("button", { name: "7 days" }).click();
+  await expect(page).toHaveURL(/#\/charts\?range=7d&group=role/);
+  const link = page.url();
+  await menu(page, "Overview");
+  await page.goto(link);
+  await expect(page.getByRole("button", { name: "7 days" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Group by")).toHaveValue("role");
+  await expect(page.getByTestId("panel-runs").getByRole("heading")).toHaveText("Runs started, by role");
+});
+
+test("providers can be edited, given a key and models, added and removed", async ({ page }) => {
+  await login(page);
+  await menu(page, "Providers");
+
+  // How SADS chooses a model.
+  const routing = page.getByRole("form", { name: "How SADS chooses a model" });
+  await routing.getByLabel("Strategy").selectOption("cost");
+  await routing.getByRole("button", { name: "Save" }).click();
+  await expect(routing.getByRole("status")).toContainText("Saved");
+  const conf = (await api(page, "GET", "/providers/settings")) as { routing: { strategy: string } };
+  expect(conf.routing.strategy).toBe("cost");
+
+  // A typed key goes to the keychain: only its reference is shown.
+  await page.getByRole("button", { name: "Edit the settings of local-llm" }).click();
+  const form = page.getByRole("form", { name: "Edit the settings of local-llm" });
+  await form.getByLabel("Timeout of one call (s)").fill("120");
+  await form.getByRole("radio", { name: "type a key" }).check();
+  await form.getByLabel("The key").fill("sk-e2e-secret");
+  await form.getByRole("button", { name: "Save" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByTestId("key-local-llm")).toHaveText("secret://provider-local-llm");
+  await expect(page.getByText("sk-e2e-secret")).toHaveCount(0);
+
+  // A second model with its prices, then removed.
+  await page.getByRole("button", { name: "Add a model" }).click();
+  const model = page.getByRole("form", { name: "Add a model" });
+  await model.getByLabel("Model name (as the provider writes it)").fill("org/big");
+  await model.getByLabel("$ per million input tokens").fill("1");
+  await model.getByLabel("$ per million output tokens").fill("4");
+  await model.getByRole("checkbox", { name: "tool_use" }).check();
+  await model.getByRole("button", { name: "Add the model" }).click();
+  const row = page.getByRole("row", { name: /org\/big/ });
+  await expect(row).toContainText("$1 / $4");
+  await expect(row).toContainText("sads_agent");
+  page.once("dialog", (d) => void d.accept());
+  await row.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("row", { name: /org\/big/ })).toHaveCount(0);
+
+  // A new provider for a local model server, then removed.
+  await page.getByRole("button", { name: "Add a provider" }).click();
+  const add = page.getByRole("form", { name: "Add a provider" });
+  await add.getByLabel("Name (lowercase, digits, - and _)").fill("ollama");
+  await add.getByLabel("API address").fill("http://127.0.0.1:11434/v1");
+  await add.getByLabel("Data location").selectOption("local");
+  await add.getByLabel("Model name (as the provider writes it)").fill("qwen2.5-coder");
+  await add.getByRole("button", { name: "Add the provider" }).click();
+  const card = page.locator("section", { has: page.getByRole("heading", { name: "ollama (openai_compat)" }) });
+  await expect(card).toContainText("qwen2.5-coder");
+  await expect(card).toContainText("local");
+  page.once("dialog", (d) => void d.accept());
+  await card.getByRole("button", { name: "Remove" }).first().click();
+  await expect(page.getByRole("heading", { name: "ollama (openai_compat)" })).toHaveCount(0);
+  const left = (await api(page, "GET", "/providers")) as { id: string }[];
+  expect(left.map((x) => x.id)).toEqual(["local-llm"]);
 });

@@ -85,20 +85,27 @@ Binding to anything other than a loopback address needs `sads serve --allow-remo
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/providers` | Declared providers, models, verification status, and `paused` (reason, until, detail) when SADS is not using a provider right now |
-| PATCH | `/providers/{id}` | `{"enabled": bool, "daily_budget_usd": number or null}` (either key): changes `providers.yaml` in place |
+| GET | `/providers` | Declared providers: type, address, command, timeout, key reference (`api_key_ref`, never the key), budget; models with their capabilities, rank, limits, prices and verification status; and `paused` (reason, until, detail) when SADS is not using a provider right now |
+| GET | `/providers/settings` | The routing (`strategy`, `preferences`, `role_overrides`, `require_verified`) and the values forms offer: provider types, capabilities, data locations, editable settings |
+| PATCH | `/providers/{id}` | Any of `enabled`, `daily_budget_usd`, `description`, `base_url`, `command`, `timeout_s`, `data_location`; `null` goes back to the default. The key: `api_key` (the key itself, kept in the OS keychain as `secret://provider-<id>`) or `api_key_ref` (`env://` or `secret://`; `null` removes it). Changes `providers.yaml` in place (previous file: `providers.yaml.bak`); returns the provider |
+| POST | `/providers` | Add a provider: `{"id", "type", "base_url", "command", "data_location", "description", "api_key" or "api_key_ref", "daily_budget_usd", "model": {...}}` (201). Everything is checked before a key reaches the keychain |
+| DELETE | `/providers/{id}` | Remove a provider, its routing preferences and the key SADS kept for it; its past runs stay |
+| POST | `/providers/{id}/models` | Add or replace a model: `{"name", "capabilities", "rank", "max_output_tokens", "context_window", "input_per_mtok", "output_per_mtok"}` (both prices or none) |
+| DELETE | `/providers/{id}/models/{model}` | Remove a model (a name with `/` is fine). The last model cannot be removed |
+| PUT | `/providers/routing` | `{"strategy", "preferences", "require_verified"}` (any of them) |
 | GET | `/scheduler` | Running or not, paused or not (by whom, since when), concurrency, the scheduler processes seen in the last 24 hours |
 | POST | `/scheduler/pause`, `/scheduler/resume` | Start no new task / start them again; work in progress is never stopped |
 | PUT | `/scheduler/concurrency` | `{"value": 1..16}` or `{"value": null}` for the default |
 | POST | `/scheduler/start` | Start a scheduler next to the API when none is running (409 otherwise) |
 | POST | `/providers/{id}/resume` | End a provider's pause now; returns `{"woken": n}`, the tasks that were waiting for it |
 | GET | `/roles` | Roles a plan can use (name, title, description, read-only) |
-| GET | `/notifications` | Webhooks (name, kind, reference, events, projects, on/off, last delivery or last error), groups and kinds, message language, where links point. Never an address |
+| GET | `/notifications` | Webhooks (name, kind, reference, events, projects, on/off, last delivery or last error, `waiting`: notices waiting to be sent again), groups and kinds, message language, where links point. Never an address |
 | POST | `/notifications/webhooks` | `{"name", "kind", "url" or "url_ref", "events", "projects", "signing_key"}`. A `url` is checked (`https://`) and kept in the OS keychain |
-| PATCH | `/notifications/webhooks/{name}` | `{"enabled", "events", "projects"}` (any of them) |
+| PATCH | `/notifications/webhooks/{name}` | `{"enabled", "events", "projects"}` (any of them), and a new address: `url` (kept in the OS keychain) or `url_ref`, not both |
 | DELETE | `/notifications/webhooks/{name}` | Remove it, and the address SADS stored for it |
 | POST | `/notifications/webhooks/{name}/test` | Send a test notice now: `{"ok": true}` or `{"ok": false, "error": "..."}` |
 | PUT | `/notifications/settings` | `{"language": "en" or "fr", "dashboard_url": "..." or null}` |
+| POST | `/alerts/prometheus` | For an Alertmanager (`webhook_configs`, format version 4): each alert, at most 50 per call, becomes a `monitoring.alert` event that the webhooks pass on ([Observability](observability.md#alerts-to-your-team)). Returns `{"received": n}` |
 | POST | `/providers/{id}/models/{model}/test` | Live check of one model |
 | GET | `/knowledge?project=`, `/knowledge/search?q=&project=`, `/knowledge/{id}` | Read, scoped to global plus that project |
 | PUT | `/knowledge/{id}` | Edit a lesson |

@@ -93,7 +93,7 @@ Pour chaque tâche dont les prérequis sont terminés, le planificateur suit ces
 
 **Si le planificateur s'arrête ou plante,** `sads up` le relance de lui-même ; sinon, utilisez **Démarrer le planificateur** sur la Vue d'ensemble, ou `sads up`. Les tâches interrompues sont reprises, et les agents reprennent leur session quand c'est possible.
 
-**Pilotez-le depuis le tableau de bord.** La carte Planificateur (Vue d'ensemble et Paramètres) montre s'il tourne et combien d'emplacements de tâche sont occupés. Elle permet de le mettre en pause (le travail en cours se termine, rien de nouveau ne démarre), de le reprendre, et de changer le nombre de tâches en parallèle. Sur la page Fournisseurs, vous activez ou désactivez un fournisseur et réglez son budget du jour ; les deux s'appliquent sans redémarrer. En ligne de commande : `sads scheduler pause`, `resume`, `concurrency N`, et `sads provider set <id> --budget N`.
+**Pilotez-le depuis le tableau de bord.** La carte Planificateur (Vue d'ensemble et Paramètres) montre s'il tourne et combien d'emplacements de tâche sont occupés. Elle permet de le mettre en pause (le travail en cours se termine, rien de nouveau ne démarre), de le reprendre, et de changer le nombre de tâches en parallèle. Sur la page Fournisseurs, vous activez ou désactivez un fournisseur, réglez son budget du jour, changez son adresse, son délai et sa clé, ajoutez ou modifiez ses modèles, ajoutez un nouveau fournisseur (une API compatible OpenAI comme OpenRouter ou Ollama, Anthropic, Gemini, Claude Code) et choisissez comment SADS choisit un modèle. Tout s'applique dès la prochaine tâche, sans redémarrer ; une clé saisie là va dans le trousseau de l'ordinateur. En ligne de commande : `sads scheduler pause`, `resume`, `concurrency N`, et `sads provider set <id> --budget N`, `--base-url`, `--key`.
 
 Suivez l'avancement sur les pages Missions, Tâche et Exécutions du tableau de bord, actualisées en direct :
 - la page d'une mission montre une barre d'avancement et le plan sous forme de graphe des dépendances (un nœud par tâche, avec son état) ;
@@ -148,7 +148,7 @@ Un projet ne voit jamais les connaissances d'un autre projet. `sads knowledge se
 | Où | Ce qu'on y voit |
 |---|---|
 | `sads metrics` ou la page Supervision | Taux de réussite et durées par rôle et par modèle, taux de réussite des gates, file d'attente, état du planificateur |
-| La page Graphiques | Exécutions, agents au travail, durées, coût, jetons, gates et tâches sur la période de votre choix ; glissez pour zoomer. Prometheus et Grafana : [Graphiques, Prometheus et Grafana](observabilite.md) |
+| La page Graphiques | Exécutions, agents au travail, durées, coût, jetons, gates et tâches sur la période de votre choix ; glissez pour zoomer. **Copier le lien** partage la même vue. Prometheus, Grafana et les alertes vers votre équipe : [Graphiques, Prometheus et Grafana](observabilite.md) |
 | La page Coûts | Dépense du jour face à chaque budget quotidien (`daily_budget_usd`), dépense par jour, jetons et coûts estimés par fournisseur, modèle, projet et mission. Quand le budget d'un fournisseur est atteint, les tâches qui en ont besoin attendent le lendemain (UTC) sans perdre de tentative |
 | `sads doctor` | Ce qui bloque, et la commande qui le corrige |
 | `sads health`, ou `/api/v1/health` avec votre jeton | L'état de l'installation |
@@ -163,14 +163,14 @@ Certains échecs ne sont pas la faute de la tâche. SADS attend alors, au lieu d
 | Plus de crédit ni de quota sur le compte du fournisseur | Met le fournisseur en pause et revérifie toutes les 15 minutes. Une bannière l'indique sur la Vue d'ensemble et la page Fournisseurs, ainsi qu'une notification si vous les avez activées | Rechargez le compte, puis **Reprendre maintenant** (ou `sads provider resume <id>`) |
 | Limite d'utilisation d'un abonnement atteinte | Attend l'heure de remise à zéro quand le fournisseur la donne, sinon 15 minutes | Rien, ou **Reprendre maintenant** |
 | Débit limité, panne, réseau coupé | Courte pause (2 à 5 minutes), puis nouvel essai | Rien |
-| Budget du jour atteint (`daily_budget_usd`) | Les tâches attendent le lendemain (UTC) | Augmentez le budget dans `providers.yaml` et redémarrez, ou attendez |
+| Budget du jour atteint (`daily_budget_usd`) | Les tâches attendent le lendemain (UTC) | Augmentez le budget sur la page Fournisseurs (ou `sads provider set <id> --budget N`) : c'est pris en compte tout de suite. Ou attendez |
 | SADS arrêté, PC redémarré ou mis en veille | La tâche interrompue repart et reprend la session de l'agent quand c'est possible. Jusqu'à 3 interruptions par tâche ne comptent pas comme des tentatives | Rien. Avec `sads up`, un planificateur qui s'arrête est relancé |
 
 Si un autre fournisseur de `providers.yaml` sait faire le travail, SADS l'utilise pendant la pause. `sads doctor` liste chaque pause avec ce qu'il faut faire.
 
 ### Prévenir l'équipe dans son chat
 
-Dans **Paramètres → Notifications d'équipe**, ajoutez un webhook : un nom, le service (Slack, Microsoft Teams, Discord, ou un autre programme en JSON), l'adresse du webhook donnée par le service, et ce qu'il doit recevoir : **Vous attend** (un plan ou une approbation attend, une tâche demande de l'aide), **Terminé** (une mission terminée, en échec, livrée ou annulée), **Problèmes** (une tâche en échec, un fournisseur en pause, un budget atteint). **Envoyer un test** le vérifie tout de suite. L'adresse est gardée dans le trousseau de l'ordinateur et n'est plus jamais affichée. Le planificateur envoie les messages en une dizaine de secondes ; chacun dit ce qui s'est passé et renvoie vers la bonne page du tableau de bord. Choisissez **Français** comme langue des messages sur la même carte. Détails : [Configuration, section 10](../configuration.md#10-team-notifications-notificationsyaml) (en anglais).
+Dans **Paramètres → Notifications d'équipe**, ajoutez un webhook : un nom, le service (Slack, Microsoft Teams, Discord, ou un autre programme en JSON), l'adresse du webhook donnée par le service, et ce qu'il doit recevoir : **Vous attend** (un plan ou une approbation attend, une tâche demande de l'aide), **Terminé** (une mission terminée, en échec, livrée ou annulée), **Problèmes** (une tâche en échec, un fournisseur en pause, un budget atteint, une alerte Prometheus). **Envoyer un test** le vérifie tout de suite. L'adresse est gardée dans le trousseau de l'ordinateur et n'est plus jamais affichée ; **Changer l'adresse** la remplace. Un message qui ne peut pas être remis est réessayé pendant une journée au plus. Le planificateur envoie les messages en une dizaine de secondes ; chacun dit ce qui s'est passé et renvoie vers la bonne page du tableau de bord. Choisissez **Français** comme langue des messages sur la même carte. Détails : [Configuration, section 10](../configuration.md#10-team-notifications-notificationsyaml) (en anglais).
 
 ## 8. Commandes de tous les jours
 
@@ -187,7 +187,7 @@ Dans **Paramètres → Notifications d'équipe**, ajoutez un webhook : un nom, l
 | Annuler | `sads mission cancel <id>`, `sads task cancel <id>` |
 | Relancer une tâche bloquée | `sads task requeue <id> --reason "..."` |
 | Afficher le jeton d'API | `sads token show` |
-| Enregistrer la clé d'un fournisseur | `sads secret set <nom>`, puis `secret://<nom>` dans `providers.yaml` |
+| Enregistrer la clé d'un fournisseur | Page Fournisseurs : **Modifier**, puis **saisir une clé**. Ou `sads provider set <id> --key`, ou `sads secret set <nom>` et `secret://<nom>` dans `providers.yaml` |
 | Sauvegarder | `sads backup create` (voir [Operations](../operations.md)) |
 
 Chaque commande a une option `--help`.

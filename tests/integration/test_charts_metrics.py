@@ -183,7 +183,18 @@ def test_the_observability_files_hold_no_secret() -> None:
         "type": "Bearer",
         "credentials_file": "/etc/prometheus/sads_token",
     }
+    assert prometheus["alerting"]["alertmanagers"][0]["static_configs"][0]["targets"] == [
+        "alertmanager:9093"
+    ]
+    manager = yaml.safe_load((OBS / "alertmanager.yml").read_text(encoding="utf-8"))
+    (hook,) = manager["receivers"][0]["webhook_configs"]
+    assert hook["url"].endswith("/api/v1/alerts/prometheus") and hook["send_resolved"]
+    assert hook["http_config"]["authorization"] == {
+        "type": "Bearer",
+        "credentials_file": "/etc/alertmanager/sads_token",
+    }
     compose = yaml.safe_load((OBS / "compose.yaml").read_text(encoding="utf-8"))
+    assert set(compose["services"]) == {"prometheus", "alertmanager", "grafana"}
     for service in compose["services"].values():
         for port in service.get("ports", []):
             assert port.startswith("127.0.0.1:")  # never published beyond this machine

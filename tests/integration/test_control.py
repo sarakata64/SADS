@@ -1,11 +1,13 @@
 """Steering SADS while it runs: pause and size the scheduler, start one, change a
-provider's switch or budget. Through the scheduler itself, the API and the CLI."""
+provider's settings, models, key and the routing. Through the scheduler itself, the API
+and the CLI."""
 
 from __future__ import annotations
 
 import subprocess
 from typing import Any
 
+import keyring
 import pytest
 import yaml
 from fastapi.testclient import TestClient
@@ -206,7 +208,11 @@ def test_the_api_changes_a_provider(settings: Settings, engine: Engine) -> None:
     providers_path(settings.home).write_text(PROVIDERS, encoding="utf-8")
     client = TestClient(create_app(settings, engine=engine, token=TOKEN))
     changed = client.patch("/api/v1/providers/fake", headers=H, json={"daily_budget_usd": 1.5})
-    assert changed.json() == {"id": "fake", "enabled": True, "daily_budget_usd": 1.5}
+    assert {k: changed.json()[k] for k in ("id", "enabled", "daily_budget_usd")} == {
+        "id": "fake",
+        "enabled": True,
+        "daily_budget_usd": 1.5,
+    }
     off = client.patch("/api/v1/providers/fake", headers=H, json={"enabled": False})
     assert off.json()["enabled"] is False and off.json()["daily_budget_usd"] == 1.5
     cleared = client.patch("/api/v1/providers/fake", headers=H, json={"daily_budget_usd": None})
@@ -232,3 +238,161 @@ def test_the_cli_pauses_and_sizes_the_scheduler(engine: Engine, settings: Settin
     assert budget.exit_code == 0 and "daily budget $2.00" in budget.output
     nothing = runner.invoke(cli, ["provider", "set", "fake"])
     assert nothing.exit_code == 1 and "nothing to change" in nothing.output
+
+
+@pytest.fixture
+def keychain(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[str, str], str]:
+    """An in-memory keychain: tests never write to the real one."""
+    store: dict[tuple[str, str], str] = {}
+    monkeypatch.setattr(keyring, "set_password", lambda s, n, v: store.__setitem__((s, n), v))
+    monkeypatch.setattr(keyring, "get_password", lambda s, n: store.get((s, n)))
+
+    def delete(s: str, n: str) -> None:
+        store.pop((s, n))
+
+    monkeypatch.setattr(keyring, "delete_password", delete)
+    return store
+
+
+def test_the_dashboard_edits_a_provider_its_key_models_and_the_routing(
+    settings: Settings, engine: Engine, keychain: dict[tuple[str, str], str]
+) -> None:
+    path = providers_path(settings.home)
+    path.write_text(PROVIDERS, encoding="utf-8")
+    client = TestClient(create_app(settings, engine=engine, token=TOKEN))
+    url = "/api/v1/providers/fake"
+
+    # Address, timeout and the key itself: the key goes to the keychain, never the file.
+    secret = "sk-test-" + "x" * 24
+    changed = client.patch(
+        url, headers=H, json={"base_url": "http://llm2.test/v1", "timeout_s": 90, "api_key": secret}
+    )
+    assert changed.status_code == 200, changed.text
+    view = changed.json()
+    assert view["base_url"] == "http://llm2.test/v1" and view["timeout_s"] == 90
+    assert view["api_key_ref"] == "secret://provider-fake" and secret not in changed.text
+    assert keychain == {("sads", "provider-fake"): secret}
+    assert secret not in path.read_text(encoding="utf-8")
+    assert "base_url: http://llm.test/v1" in (path.parent / "providers.yaml.bak").read_text(
+        encoding="utf-8"
+    )
+
+    # An invalid change writes nothing and stores no key.
+    before = path.read_text(encoding="utf-8")
+    bad = client.patch(url, headers=H, json={"base_url": None, "api_key": "sk-other"})
+    assert bad.status_code == 400 and "base_url" in bad.json()["detail"]
+    assert path.read_text(encoding="utf-8") == before
+    assert keychain == {("sads", "provider-fake"): secret}
+    literal = client.patch(url, headers=H, json={"api_key_ref": "sk-literal"})
+    assert literal.status_code == 400 and "reference" in literal.json()["detail"]
+    both = client.patch(url, headers=H, json={"api_key": "a", "api_key_ref": "env://X"})
+    assert both.status_code == 400
+
+    # To an environment variable: the key SADS kept is forgotten; null removes the key.
+    moved = client.patch(url, headers=H, json={"api_key_ref": "env://FAKE_KEY"}).json()
+    assert moved["api_key_ref"] == "env://FAKE_KEY" and keychain == {}
+    none = client.patch(url, headers=H, json={"api_key_ref": None}).json()
+    assert none["api_key_ref"] is None and none["has_api_key"] is False
+
+    # Models: add one with prices, change it, remove it; the last one stays.
+    added = client.post(
+        f"{url}/models",
+        headers=H,
+        json={
+            "name": "org/m2",
+            "capabilities": ["tool_use"],
+            "rank": 5,
+            "input_per_mtok": 1,
+            "output_per_mtok": 4,
+        },
+    )
+    assert added.status_code == 200, added.text
+    m2 = next(m for m in added.json()["models"] if m["name"] == "org/m2")
+    assert m2["pricing"] == {"input_per_mtok": 1.0, "output_per_mtok": 4.0}
+    assert m2["runtime"] == "sads_agent" and m2["declared"] == ["tool_use"]
+    half = client.post(f"{url}/models", headers=H, json={"name": "m3", "input_per_mtok": 1})
+    assert half.status_code == 400
+    again = client.post(f"{url}/models", headers=H, json={"name": "org/m2", "rank": 1}).json()
+    assert next(m for m in again["models"] if m["name"] == "org/m2")["pricing"] is None
+    gone = client.delete(f"{url}/models/org/m2", headers=H).json()
+    assert [m["name"] for m in gone["models"]] == ["m1"]
+    last = client.delete(f"{url}/models/m1", headers=H)
+    assert last.status_code == 400 and "at least one model" in last.json()["detail"]
+    assert client.delete(f"{url}/models/nope", headers=H).status_code == 404
+
+    # Routing.
+    routing = client.put(
+        "/api/v1/providers/routing",
+        headers=H,
+        json={"strategy": "cost", "preferences": ["fake/m1"], "require_verified": True},
+    ).json()
+    assert routing["routing"]["strategy"] == "cost"
+    assert routing["routing"]["preferences"] == ["fake/m1"]
+    assert "tool_use" in routing["capabilities"] and "openai_compat" in routing["types"]
+    wrong = client.put("/api/v1/providers/routing", headers=H, json={"strategy": "fastest"})
+    assert wrong.status_code == 422
+
+    # A new provider with its first model and a typed key; then removed with its key.
+    new = client.post(
+        "/api/v1/providers",
+        headers=H,
+        json={
+            "id": "local",
+            "type": "openai_compat",
+            "base_url": "http://127.0.0.1:11434/v1",
+            "data_location": "local",
+            "api_key": "ollama-key",
+            "model": {"name": "qwen", "capabilities": ["tool_use"]},
+        },
+    )
+    assert new.status_code == 201, new.text
+    assert new.json()["api_key_ref"] == "secret://provider-local"
+    assert keychain == {("sads", "provider-local"): "ollama-key"}
+    dup = client.post(
+        "/api/v1/providers",
+        headers=H,
+        json={"id": "local", "type": "anthropic", "model": {"name": "x"}},
+    )
+    assert dup.status_code == 400
+    invalid = client.post(
+        "/api/v1/providers",
+        headers=H,
+        json={"id": "remote", "type": "openai_compat", "api_key": "k", "model": {"name": "x"}},
+    )
+    assert invalid.status_code == 400 and keychain == {("sads", "provider-local"): "ollama-key"}
+    client.put("/api/v1/providers/routing", headers=H, json={"preferences": ["local", "fake"]})
+    listing = client.delete("/api/v1/providers/local", headers=H).json()
+    assert [p["id"] for p in listing] == ["fake"] and keychain == {}
+    saved = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert saved["routing"]["preferences"] == ["fake"]
+    assert client.delete("/api/v1/providers/local", headers=H).status_code == 404
+
+
+def test_the_cli_changes_a_provider_address_and_key(
+    settings: Settings, engine: Engine, keychain: dict[tuple[str, str], str]
+) -> None:
+    providers_path(settings.home).write_text(PROVIDERS, encoding="utf-8")
+    runner = CliRunner()
+    out = runner.invoke(
+        cli,
+        [
+            "provider",
+            "set",
+            "fake",
+            "--base-url",
+            "http://llm3.test/v1",
+            "--timeout",
+            "60",
+            "--key",
+        ],
+        input="sk-typed\n",
+    )
+    assert out.exit_code == 0, out.output
+    assert "sk-typed" not in out.output and "secret://provider-fake" in out.output
+    assert keychain == {("sads", "provider-fake"): "sk-typed"}
+    spec = yaml.safe_load(providers_path(settings.home).read_text(encoding="utf-8"))
+    assert spec["providers"]["fake"]["base_url"] == "http://llm3.test/v1"
+    back = runner.invoke(cli, ["provider", "set", "fake", "--key-ref", "env://FAKE_KEY"])
+    assert back.exit_code == 0 and keychain == {}
+    bad = runner.invoke(cli, ["provider", "set", "fake", "--base-url", ""])
+    assert bad.exit_code == 1 and "base_url" in bad.output

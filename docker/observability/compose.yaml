@@ -1,4 +1,5 @@
-# Prometheus and Grafana for SADS: graphs, history and alerts on SADS's own figures.
+# Prometheus, Alertmanager and Grafana for SADS: graphs, history and alerts on SADS's own
+# figures; alerts reach your team through SADS's webhooks.
 #
 # SADS runs on this machine (sads up):
 #   $env:SADS_TOKEN_FILE = "$env:LOCALAPPDATA\SADS\config\api_token"     # Windows
@@ -7,7 +8,7 @@
 # Then open Grafana on http://127.0.0.1:3000 (dashboard "SADS").
 #
 # SADS runs with docker/compose.yaml: add this file to the same command instead, see
-# docs/observability.md. Both ports are published on 127.0.0.1 only.
+# docs/observability.md. All ports are published on 127.0.0.1 only.
 
 services:
   prometheus:
@@ -17,10 +18,23 @@ services:
       - --storage.tsdb.retention.time=90d
     volumes:
       - ./${SADS_PROMETHEUS_CONFIG:-prometheus.yml}:/etc/prometheus/prometheus.yml:ro
-      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./${SADS_ALERT_RULES:-alerts.yml}:/etc/prometheus/alerts.yml:ro
       - ${SADS_TOKEN_FILE:?set SADS_TOKEN_FILE to the API token file (sads token show prints the token)}:/etc/prometheus/sads_token:ro
       - prometheus-data:/prometheus
     ports: ["127.0.0.1:9090:9090"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./${SADS_ALERTMANAGER_CONFIG:-alertmanager.yml}:/etc/alertmanager/alertmanager.yml:ro
+      - ${SADS_TOKEN_FILE:?set SADS_TOKEN_FILE to the API token file (sads token show prints the token)}:/etc/alertmanager/sads_token:ro
+      - alertmanager-data:/alertmanager
+    ports: ["127.0.0.1:9093:9093"]
     extra_hosts: ["host.docker.internal:host-gateway"]
     restart: unless-stopped
 
@@ -42,4 +56,5 @@ services:
 
 volumes:
   prometheus-data:
+  alertmanager-data:
   grafana-data:

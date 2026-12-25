@@ -1,6 +1,107 @@
 {
   "components": {
     "schemas": {
+      "AlertIn": {
+        "description": "One alert as an Alertmanager sends it (webhook format, version 4).",
+        "properties": {
+          "annotations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Annotations",
+            "type": "object"
+          },
+          "endsAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Endsat"
+          },
+          "fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fingerprint"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "object"
+          },
+          "startsAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startsat"
+          },
+          "status": {
+            "enum": [
+              "firing",
+              "resolved"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "AlertIn",
+        "type": "object"
+      },
+      "AlertmanagerIn": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "$ref": "#/components/schemas/AlertIn"
+            },
+            "maxItems": 50,
+            "title": "Alerts",
+            "type": "array"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "title": "AlertmanagerIn",
+        "type": "object"
+      },
       "ApprovalOut": {
         "properties": {
           "created_at": {
@@ -276,6 +377,21 @@
         "title": "AuditVerifyOut",
         "type": "object"
       },
+      "Capability": {
+        "enum": [
+          "edit_files",
+          "run_shell",
+          "tool_use",
+          "web_access",
+          "long_context",
+          "vision",
+          "structured_output",
+          "resumable_session",
+          "subagents"
+        ],
+        "title": "Capability",
+        "type": "string"
+      },
       "Check": {
         "properties": {
           "detail": {
@@ -396,6 +512,15 @@
         ],
         "title": "CostsOut",
         "type": "object"
+      },
+      "DataLocation": {
+        "enum": [
+          "cloud",
+          "self_hosted",
+          "local"
+        ],
+        "title": "DataLocation",
+        "type": "string"
       },
       "DeliveryOut": {
         "properties": {
@@ -1091,6 +1216,76 @@
         "title": "MissionStatus",
         "type": "string"
       },
+      "ModelIn": {
+        "properties": {
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "context_window": {
+            "anyOf": [
+              {
+                "minimum": 1024.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Window"
+          },
+          "input_per_mtok": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Per Mtok"
+          },
+          "max_output_tokens": {
+            "default": 8192,
+            "minimum": 16.0,
+            "title": "Max Output Tokens",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "output_per_mtok": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Per Mtok"
+          },
+          "rank": {
+            "default": 100,
+            "minimum": 0.0,
+            "title": "Rank",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ModelIn",
+        "type": "object"
+      },
       "PathIn": {
         "properties": {
           "path": {
@@ -1286,6 +1481,53 @@
       },
       "ProviderChange": {
         "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "api_key_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Ref"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
           "daily_budget_usd": {
             "anyOf": [
               {
@@ -1298,6 +1540,28 @@
             ],
             "title": "Daily Budget Usd"
           },
+          "data_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataLocation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
           "enabled": {
             "anyOf": [
               {
@@ -1308,9 +1572,134 @@
               }
             ],
             "title": "Enabled"
+          },
+          "timeout_s": {
+            "anyOf": [
+              {
+                "maximum": 86400.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout S"
           }
         },
         "title": "ProviderChange",
+        "type": "object"
+      },
+      "ProviderNew": {
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "api_key_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key Ref"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "command": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "command_template": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Template"
+          },
+          "daily_budget_usd": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Budget Usd"
+          },
+          "data_location": {
+            "$ref": "#/components/schemas/DataLocation",
+            "default": "cloud"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "$ref": "#/components/schemas/ModelIn"
+          },
+          "type": {
+            "enum": [
+              "claude_code",
+              "openai_compat",
+              "anthropic",
+              "gemini",
+              "external_cli"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "model"
+        ],
+        "title": "ProviderNew",
         "type": "object"
       },
       "ReasonIn": {
@@ -1323,6 +1712,53 @@
           }
         },
         "title": "ReasonIn",
+        "type": "object"
+      },
+      "RoutingChange": {
+        "properties": {
+          "preferences": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferences"
+          },
+          "require_verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Require Verified"
+          },
+          "strategy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "quality",
+                  "cost",
+                  "local-first"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy"
+          }
+        },
+        "title": "RoutingChange",
         "type": "object"
       },
       "RunOut": {
@@ -2276,6 +2712,29 @@
               }
             ],
             "title": "Projects"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "url_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url Ref"
           }
         },
         "title": "WebhookChange",
@@ -2367,6 +2826,58 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/alerts/prometheus": {
+      "post": {
+        "description": "Receive alerts from an Alertmanager (its ``webhook_configs``) and pass them on to the\nwebhooks that take the \"problems\" group. Each alert is recorded as a\n``monitoring.alert`` event; only its name, state, severity and summary are kept.",
+        "operationId": "receive_alerts_api_v1_alerts_prometheus_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertmanagerIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Receive Alerts Api V1 Alerts Prometheus Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Receive Alerts",
+        "tags": [
+          "notifications",
+          "monitoring"
+        ]
+      }
+    },
     "/api/v1/approvals": {
       "get": {
         "operationId": "list_approvals_api_v1_approvals_get",
@@ -4856,12 +5367,188 @@
         "tags": [
           "providers"
         ]
+      },
+      "post": {
+        "description": "Add a provider with its first model. A key typed here goes to the OS keychain.",
+        "operationId": "add_api_v1_providers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderNew"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Add Api V1 Providers Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/v1/providers/routing": {
+      "put": {
+        "description": "How SADS chooses a model: the strategy, the preferred providers or models (best\nfirst), and whether only verified models may be used.",
+        "operationId": "change_routing_rules_api_v1_providers_routing_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Change Routing Rules Api V1 Providers Routing Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Change Routing Rules",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/v1/providers/settings": {
+      "get": {
+        "description": "The routing of tasks to models, and the values the forms offer.",
+        "operationId": "provider_settings_api_v1_providers_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Provider Settings Api V1 Providers Settings Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Provider Settings",
+        "tags": [
+          "providers"
+        ]
       }
     },
     "/api/v1/providers/{provider_id}": {
+      "delete": {
+        "description": "Remove a provider from ``providers.yaml`` (kept in ``providers.yaml.bak``) and the\nkey SADS kept for it. Its past runs and costs stay.",
+        "operationId": "remove_api_v1_providers__provider_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Remove Api V1 Providers  Provider Id  Delete",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove",
+        "tags": [
+          "providers"
+        ]
+      },
       "patch": {
-        "description": "Switch a provider on or off, or change its daily budget (``null`` removes it).\nWritten to ``providers.yaml``; the scheduler picks it up on its next routing.",
-        "operationId": "change_provider_api_v1_providers__provider_id__patch",
+        "description": "Change the settings of a provider: switch, daily budget, description, address,\ncommand, timeout, where the data goes, and its key. A setting sent as ``null`` goes\nback to its default. Written to ``providers.yaml`` (the previous file is kept as\n``providers.yaml.bak``); the scheduler picks it up on its next routing.",
+        "operationId": "change_api_v1_providers__provider_id__patch",
         "parameters": [
           {
             "in": "path",
@@ -4889,7 +5576,7 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
-                  "title": "Response Change Provider Api V1 Providers  Provider Id  Patch",
+                  "title": "Response Change Api V1 Providers  Provider Id  Patch",
                   "type": "object"
                 }
               }
@@ -4912,7 +5599,125 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Change Provider",
+        "summary": "Change",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/v1/providers/{provider_id}/models": {
+      "post": {
+        "description": "Add a model to a provider, or change one (same name).",
+        "operationId": "put_model_api_v1_providers__provider_id__models_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Model Api V1 Providers  Provider Id  Models Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Model",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/v1/providers/{provider_id}/models/{model}": {
+      "delete": {
+        "operationId": "delete_model_api_v1_providers__provider_id__models__model__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "title": "Provider Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "model",
+            "required": true,
+            "schema": {
+              "title": "Model",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Model Api V1 Providers  Provider Id  Models  Model  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Model",
         "tags": [
           "providers"
         ]

@@ -54,6 +54,9 @@ SADS assumes the person who installs it controls the machine and the SADS accoun
 ### Secrets
 
 - **No secret is stored in configuration.** `providers.yaml` holds references: `env://VAR` reads an environment variable; `secret://name` reads the OS keychain (`sads secret set name`). A literal key is rejected when the file is loaded.
+- **Keys and webhook addresses typed in the dashboard go straight to the OS keychain** (`secret://provider-<id>`, `secret://webhook-<name>`), after the rest of the change has been checked. The API never returns them, the pages clear them once saved, and SADS deletes the entries it created when they are no longer used.
+- **Webhook messages carry no secrets and no code**: a title, one sentence, a project name and a link. Webhook failures are recorded without the address.
+- **Monitoring tools read the token from a file.** Prometheus and the Alertmanager of `docker/observability` use `credentials_file`, so the token is never written in their configuration; their ports are published on 127.0.0.1 only.
 - **Gates receive secrets only on request.** A gate gets a secret only if it declares it in `env`, and its value is masked in the gate log.
 - **Secrets are never put in agent prompts.** The secret scanner blocks a change that contains one.
 - **The API token is a 256-bit random value.**

@@ -18,7 +18,7 @@ La liste complète des réglages est dans la [référence de configuration](../c
 | [8](#8-suivre-le-travail) | — | Tableau de bord |
 | [9](#9-changer-un-réglage-en-cours-de-route) | Les changements | Recharger ou redémarrer |
 | [10](#10-vérifier-prévisualiser-et-livrer) | — | Aperçu, `verify`, `deliver` |
-| [11](#11-aller-plus-loin-skills-et-connaissances) | Le savoir-faire des agents | Skills, `.sads/knowledge/` |
+| [11](#11-aller-plus-loin--skills-et-connaissances) | Le savoir-faire des agents | Skills, `.sads/knowledge/` |
 
 ---
 

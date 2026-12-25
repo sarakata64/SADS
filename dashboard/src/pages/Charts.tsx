@@ -52,6 +52,45 @@ function load(): Saved {
   }
 }
 
+// The page's settings also live in its address (#/charts?range=7d&group=role...), so a
+// view can be bookmarked or sent to someone; the address wins over the tab's memory.
+interface FromUrl {
+  range?: Range;
+  refresh?: number;
+  group?: SeriesGroup;
+  project?: string;
+}
+
+function readUrl(hash = location.hash): FromUrl {
+  const q = new URLSearchParams(hash.split("?")[1] ?? "");
+  const out: FromUrl = {};
+  const preset = q.get("range");
+  const from = Date.parse(q.get("from") ?? "");
+  const to = Date.parse(q.get("to") ?? "");
+  if (preset && PRESETS.some((p) => p.id === preset)) out.range = presetRange(preset);
+  else if (Number.isFinite(from) && Number.isFinite(to) && from < to) out.range = { preset: null, from, to };
+  const refresh = Number(q.get("refresh"));
+  if (q.has("refresh") && REFRESH.includes(refresh)) out.refresh = refresh;
+  const group = q.get("group") as SeriesGroup | null;
+  if (group && GROUPS.includes(group)) out.group = group;
+  const project = q.get("project");
+  if (project !== null) out.project = project;
+  return out;
+}
+
+function urlFor(range: Range, refresh: number, group: SeriesGroup, project: string): string {
+  const q = new URLSearchParams();
+  if (range.preset) q.set("range", range.preset);
+  else {
+    q.set("from", new Date(range.from).toISOString());
+    q.set("to", new Date(range.to).toISOString());
+  }
+  q.set("group", group);
+  if (project) q.set("project", project);
+  q.set("refresh", String(refresh));
+  return `#/charts?${q.toString()}`;
+}
+
 function presetRange(id: string, now = Date.now()): Range {
   const ms = PRESETS.find((p) => p.id === id)?.ms ?? 86_400_000;
   return { preset: id, from: now - ms, to: now };
@@ -71,11 +110,13 @@ const count = (v: number): string => (Number.isInteger(v) ? String(v) : v.toFixe
 export function Charts() {
   const { t, lang } = useI18n();
   const saved = useMemo(load, []);
-  const [range, setRange] = useState<Range>(() => presetRange(saved.preset));
+  const url = useMemo(() => readUrl(), []);
+  const [range, setRange] = useState<Range>(() => url.range ?? presetRange(saved.preset));
   const [history, setHistory] = useState<Range[]>([]);
-  const [refresh, setRefresh] = useState(saved.refresh);
-  const [group, setGroup] = useState<SeriesGroup>(saved.group);
-  const [project, setProject] = useState(saved.project);
+  const [refresh, setRefresh] = useState(url.refresh ?? saved.refresh);
+  const [group, setGroup] = useState<SeriesGroup>(url.group ?? saved.group);
+  const [project, setProject] = useState(url.project ?? saved.project);
+  const [copied, setCopied] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
   const [tick, setTick] = useState(0);
   const projects = useData(() => api.projects(), [], false);
@@ -83,6 +124,23 @@ export function Charts() {
   useEffect(() => {
     sessionStorage.setItem(KEY, JSON.stringify({ preset: range.preset ?? saved.preset, refresh, group, project }));
   }, [range.preset, refresh, group, project, saved.preset]);
+
+  // Keep the address in step, without a new history entry for every zoom.
+  useEffect(() => {
+    if (!location.hash.startsWith("#/charts")) return;
+    const next = urlFor(range, refresh, group, project);
+    if (location.hash !== next) window.history.replaceState(window.history.state, "", next);
+    setCopied(false);
+  }, [range, refresh, group, project]);
+
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      setCopied(true);
+    } catch {
+      window.prompt(t("charts.copyLink"), location.href); // no clipboard (plain http, old browser)
+    }
+  };
 
   // Auto-refresh: a relative range moves with the clock; a zoomed one stays where it is.
   useEffect(() => {
@@ -206,6 +264,9 @@ export function Charts() {
             ))}
           </select>
         </label>
+        <button type="button" className="btn btn-secondary" onClick={() => void copyLink()} data-testid="charts-copy">
+          {copied ? t("charts.copied") : t("charts.copyLink")}
+        </button>
       </div>
       <p className="muted small" data-testid="charts-range">
         {timeLabel(range.from, 60, lang, true)} → {timeLabel(range.to, 60, lang, true)}

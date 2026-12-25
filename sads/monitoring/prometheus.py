@@ -28,6 +28,7 @@ from sads.db.models import (
     GateResult,
     Mission,
     NotificationCursor,
+    NotificationRetry,
     Project,
     Run,
     SchedulerHeartbeat,
@@ -266,7 +267,17 @@ def collect(session: Session, settings: Settings, *, now: datetime | None = None
             c.last_ok_at is None or c.last_error_at > c.last_ok_at
         )
         failing.add(1 if bad else 0, webhook=c.name)
-    out += [events, failing]
+    waiting = Family(
+        "sads_webhook_waiting", "gauge", "Notices waiting to be sent again to a webhook."
+    )
+    retries: dict[str, int] = dict(
+        session.execute(
+            select(NotificationRetry.webhook, func.count()).group_by(NotificationRetry.webhook)
+        ).all()
+    )
+    for c in session.scalars(select(NotificationCursor)):
+        waiting.add(retries.get(c.name, 0), webhook=c.name)
+    out += [events, failing, waiting]
     return out
 
 

@@ -9,7 +9,9 @@ literal key in the file is rejected.
 
 from __future__ import annotations
 
+import contextlib
 import os
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -181,6 +183,61 @@ def save_providers(home: Path, config: ProvidersFile) -> Path:
 
 
 _UNSET: Any = object()
+FILE_HEADER = (
+    "# SADS providers (machine-specific; do not commit). Secrets are references only.\n"
+    "# Last changed from the dashboard or the API; the previous file is providers.yaml.bak\n"
+)
+
+
+def edit_providers(
+    home: Path,
+    edit: Callable[[dict[str, Any]], None],
+    *,
+    create: bool = False,
+    dry_run: bool = False,
+) -> ProvidersFile:
+    """Apply ``edit`` to the raw content of ``providers.yaml`` and save it.
+
+    Only what ``edit`` touches changes; the rest of the file is kept as written, except
+    its comments. The new content is validated before anything is written, the previous
+    file is kept as ``providers.yaml.bak`` and the new one replaces it in one step.
+    ``create``: start from an empty file when there is none. ``dry_run``: check only."""
+    path = providers_path(home)
+    text: str | None = None
+    if path.is_file():
+        text = path.read_text(encoding="utf-8")
+        data = yaml.safe_load(text) or {}
+    elif create:
+        data = {"version": 1}
+    else:
+        raise ConfigurationError(f"{path} does not exist")
+    if not isinstance(data, dict):
+        raise ConfigurationError(f"{path}: not a mapping")
+    if not isinstance(data.get("providers"), dict):
+        data["providers"] = {}
+    edit(data)
+    try:
+        config = ProvidersFile.model_validate(data)
+    except ValueError as exc:
+        raise ConfigurationError(f"{path}: {exc}") from exc
+    if dry_run:
+        return config
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if text is not None:
+        path.with_name(path.name + ".bak").write_text(text, encoding="utf-8")
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(
+        FILE_HEADER + yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8"
+    )
+    tmp.replace(path)
+    return config
+
+
+def _entry(data: dict[str, Any], provider_id: str) -> dict[str, Any]:
+    entry = data["providers"].get(provider_id)
+    if not isinstance(entry, dict):
+        raise NotFoundError(f"no provider '{provider_id}' in providers.yaml")
+    return entry
 
 
 def update_provider(
@@ -190,40 +247,157 @@ def update_provider(
     enabled: bool | None = None,
     daily_budget_usd: float | None = _UNSET,
 ) -> ProvidersFile:
-    """Change one provider's on/off switch or daily budget in ``providers.yaml``.
+    """Change one provider's on/off switch or daily budget in ``providers.yaml``."""
 
-    Only those keys change; the rest of the file is kept as written, except its
-    comments. The previous file is kept as ``providers.yaml.bak``. The new content is
-    validated before anything is written."""
-    path = providers_path(home)
-    if not path.is_file():
-        raise ConfigurationError(f"{path} does not exist")
-    text = path.read_text(encoding="utf-8")
-    data = yaml.safe_load(text) or {}
-    entry = (data.get("providers") or {}).get(provider_id)
-    if not isinstance(entry, dict):
+    def edit(data: dict[str, Any]) -> None:
+        entry = _entry(data, provider_id)
+        if enabled is not None:
+            entry["enabled"] = enabled
+        if daily_budget_usd is not _UNSET:
+            if daily_budget_usd is None:
+                entry.pop("daily_budget_usd", None)
+            else:
+                entry["daily_budget_usd"] = float(daily_budget_usd)
+
+    return edit_providers(home, edit)
+
+
+# The settings of a provider that the dashboard and the API may change. Others (headers,
+# command_template, extra_args, inherit_env...) are edited in the file.
+EDITABLE: frozenset[str] = frozenset(
+    {
+        "enabled",
+        "daily_budget_usd",
+        "description",
+        "base_url",
+        "command",
+        "timeout_s",
+        "data_location",
+        "api_key",
+    }
+)
+
+
+def change_provider(
+    home: Path, provider_id: str, changes: dict[str, Any], *, dry_run: bool = False
+) -> ProvidersFile:
+    """Set the given settings of one provider; a value of ``None`` removes the setting
+    (its default applies again). ``api_key`` is a reference, never a key."""
+    unknown = set(changes) - EDITABLE
+    if unknown:
+        raise ConfigurationError(f"these settings are edited in providers.yaml: {sorted(unknown)}")
+
+    def edit(data: dict[str, Any]) -> None:
+        entry = _entry(data, provider_id)
+        for key, value in changes.items():
+            if value is None or value == "":
+                entry.pop(key, None)
+            else:
+                entry[key] = value
+
+    return edit_providers(home, edit, dry_run=dry_run)
+
+
+def add_provider(
+    home: Path, provider_id: str, spec: dict[str, Any], *, dry_run: bool = False
+) -> ProvidersFile:
+    """Add a provider (``spec`` as in the file, with at least one model)."""
+
+    def edit(data: dict[str, Any]) -> None:
+        if provider_id in data["providers"]:
+            raise ConfigurationError(f"a provider named '{provider_id}' already exists")
+        data["providers"][provider_id] = {k: v for k, v in spec.items() if v is not None}
+
+    return edit_providers(home, edit, create=True, dry_run=dry_run)
+
+
+def remove_provider(home: Path, provider_id: str) -> tuple[ProvidersFile, ProviderSpec]:
+    """Remove a provider; returns the new file and what was removed."""
+    removed = load_providers(home).providers.get(provider_id)
+    if removed is None:
         raise NotFoundError(f"no provider '{provider_id}' in providers.yaml")
-    if enabled is not None:
-        entry["enabled"] = enabled
-    if daily_budget_usd is not _UNSET:
-        if daily_budget_usd is None:
-            entry.pop("daily_budget_usd", None)
-        else:
-            entry["daily_budget_usd"] = float(daily_budget_usd)
-    try:
-        config = ProvidersFile.model_validate(data)
-    except ValueError as exc:
-        raise ConfigurationError(f"{path}: {exc}") from exc
-    path.with_name(path.name + ".bak").write_text(text, encoding="utf-8")
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(
-        "# SADS providers (machine-specific; do not commit). Secrets are references only.\n"
-        "# Last changed from the dashboard or the API; the previous file is providers.yaml.bak\n"
-        + yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-        encoding="utf-8",
-    )
-    tmp.replace(path)
-    return config
+
+    def edit(data: dict[str, Any]) -> None:
+        _entry(data, provider_id)
+        del data["providers"][provider_id]
+        routing = data.get("routing")
+        if isinstance(routing, dict):  # forget the routing rules that name it
+            prefs = routing.get("preferences") or []
+            routing["preferences"] = [
+                p for p in prefs if p != provider_id and not p.startswith(f"{provider_id}/")
+            ]
+            overrides = routing.get("role_overrides") or {}
+            routing["role_overrides"] = {
+                role: target
+                for role, target in overrides.items()
+                if target != provider_id and not target.startswith(f"{provider_id}/")
+            }
+
+    return edit_providers(home, edit), removed
+
+
+def set_model(home: Path, provider_id: str, model: str, spec: dict[str, Any]) -> ProvidersFile:
+    """Add a model to a provider, or replace its declaration."""
+    if not model.strip() or len(model) > 200:
+        raise ConfigurationError("a model name has 1 to 200 characters")
+
+    def edit(data: dict[str, Any]) -> None:
+        entry = _entry(data, provider_id)
+        models = entry.get("models")
+        if not isinstance(models, dict):
+            models = entry["models"] = {}
+        models[model] = {k: v for k, v in spec.items() if v is not None}
+
+    return edit_providers(home, edit)
+
+
+def remove_model(home: Path, provider_id: str, model: str) -> ProvidersFile:
+    def edit(data: dict[str, Any]) -> None:
+        models = _entry(data, provider_id).get("models") or {}
+        if model not in models:
+            raise NotFoundError(f"provider '{provider_id}' has no model '{model}'")
+        if len(models) == 1:
+            raise ConfigurationError("a provider keeps at least one model: remove the provider")
+        del models[model]
+
+    return edit_providers(home, edit)
+
+
+def change_routing(home: Path, changes: dict[str, Any]) -> ProvidersFile:
+    """Change the routing strategy, preferences or ``require_verified``."""
+
+    def edit(data: dict[str, Any]) -> None:
+        routing = data.get("routing")
+        if not isinstance(routing, dict):
+            routing = data["routing"] = {}
+        routing.update(changes)
+
+    return edit_providers(home, edit, create=True)
+
+
+def key_name(provider_id: str) -> str:
+    return f"provider-{provider_id}"
+
+
+def store_key(provider_id: str, key: str) -> str:
+    """Keep an API key in the OS keychain; returns its reference."""
+    import keyring
+
+    if not key.strip():
+        raise ConfigurationError("the key is empty")
+    keyring.set_password(KEYRING_SERVICE, key_name(provider_id), key.strip())
+    return f"secret://{key_name(provider_id)}"
+
+
+def forget_key(provider_id: str, reference: str | None) -> None:
+    """Remove the key SADS kept for ``provider_id`` (not one the person stored)."""
+    if reference != f"secret://{key_name(provider_id)}":
+        return
+    import keyring
+    from keyring.errors import PasswordDeleteError
+
+    with contextlib.suppress(PasswordDeleteError):
+        keyring.delete_password(KEYRING_SERVICE, key_name(provider_id))
 
 
 def resolve_secret(reference: str | None) -> str | None:

@@ -98,12 +98,15 @@ To start SADS automatically when you log on, run `sads service install`, or pass
 
 SADS works with any LLM. Either:
 
-- run `sads provider init-claude` if the Claude Code CLI is installed and logged in; or
+- run `sads provider init-claude` if the Claude Code CLI is installed and logged in;
+- add one on the dashboard's **Providers** page (**Add a provider**); or
 - copy `configs/providers.example.yaml` to `<SADS_HOME>/config/providers.yaml` and keep the providers you use: OpenAI-compatible endpoints (OpenAI, Ollama, vLLM, LM Studio, OpenRouter, Mistral…), the Anthropic API, Gemini, or another agent CLI.
 
 API keys are references:
 - `env://OPENAI_API_KEY` reads an environment variable;
 - `secret://openai` reads the OS keychain (`sads secret set openai`).
+
+A key typed in the dashboard goes straight to the keychain.
 
 Every field, and how SADS chooses a model, is explained in [Configuring providers](providers.md). Then verify each model:
 

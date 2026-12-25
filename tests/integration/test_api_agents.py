@@ -44,7 +44,11 @@ def test_list_and_probe_providers(
     by_id = {p["id"]: p for p in listing}
     assert by_id["claude"]["models"][0]["verification"] == "unverified"
     assert by_id["api"]["has_api_key"] is True
-    assert "NOT_SET_ANYWHERE" not in json.dumps(listing)  # references are not exposed
+    # Where the key is (a reference) is shown, so the page can say it; the key never is.
+    assert by_id["api"]["api_key_ref"] == "env://NOT_SET_ANYWHERE"
+    monkeypatch.setenv("NOT_SET_ANYWHERE", "sk-real-key-value")
+    again = client.get("/api/v1/providers", headers=H).text
+    assert "sk-real-key-value" not in again
 
     probe = client.post("/api/v1/providers/claude/models/haiku/test", headers=H)
     assert probe.status_code == 200 and probe.json()["ok"] is True

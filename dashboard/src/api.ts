@@ -206,8 +206,56 @@ export interface ProviderModel {
   name: string;
   runtime: string;
   capabilities: string[];
+  declared: string[]; // what providers.yaml says; capabilities adds the runtime's own
   rank: number;
+  context_window: number | null;
+  max_output_tokens: number;
+  pricing: { input_per_mtok: number; output_per_mtok: number } | null;
   verification: string;
+}
+export interface ModelIn {
+  name: string;
+  capabilities: string[];
+  rank: number;
+  max_output_tokens: number;
+  context_window: number | null;
+  input_per_mtok: number | null;
+  output_per_mtok: number | null;
+}
+export interface ProviderChange {
+  enabled?: boolean;
+  daily_budget_usd?: number | null;
+  description?: string | null;
+  base_url?: string | null;
+  command?: string | null;
+  timeout_s?: number | null;
+  data_location?: string;
+  api_key?: string; // the key itself: kept in the OS keychain
+  api_key_ref?: string | null; // env://VAR or secret://name; null removes the key
+}
+export interface ProviderNew {
+  id: string;
+  type: string;
+  description: string;
+  data_location: string;
+  base_url: string | null;
+  command: string | null;
+  api_key?: string;
+  api_key_ref?: string | null;
+  model: ModelIn;
+}
+export interface Routing {
+  strategy: "quality" | "cost" | "local-first";
+  preferences: string[];
+  role_overrides: Record<string, string>;
+  require_verified: boolean;
+}
+export interface ProviderSettings {
+  routing: Routing;
+  types: string[];
+  capabilities: string[];
+  data_locations: string[];
+  editable: string[];
 }
 export interface Provider {
   id: string;
@@ -216,6 +264,11 @@ export interface Provider {
   data_location: string;
   description: string;
   has_api_key: boolean;
+  api_key_ref: string | null;
+  base_url: string | null;
+  command: string | null;
+  command_template: string[] | null;
+  timeout_s: number;
   daily_budget_usd: number | null;
   paused: ProviderPause | null;
   models: ProviderModel[];
@@ -277,6 +330,7 @@ export interface WebhookView {
   last_ok_at: string | null;
   last_error: string | null;
   last_error_at: string | null;
+  waiting: number; // notices waiting to be sent again
 }
 export interface NotificationsState {
   language: "en" | "fr";
@@ -478,8 +532,16 @@ export const api = {
   decide: (id: string, approve: boolean, reason: string) =>
     request<Approval>("POST", `/approvals/${id}/${approve ? "approve" : "reject"}`, { reason }),
   providers: () => request<Provider[]>("GET", "/providers"),
-  changeProvider: (id: string, change: { enabled?: boolean; daily_budget_usd?: number | null }) =>
-    request<{ id: string; enabled: boolean; daily_budget_usd: number | null }>(
+  providerSettings: () => request<ProviderSettings>("GET", "/providers/settings"),
+  changeRouting: (change: Partial<Pick<Routing, "strategy" | "preferences" | "require_verified">>) =>
+    request<ProviderSettings>("PUT", "/providers/routing", change),
+  addProvider: (p: ProviderNew) => request<Provider>("POST", "/providers", p),
+  removeProvider: (id: string) => request<Provider[]>("DELETE", `/providers/${encodeURIComponent(id)}`),
+  putModel: (id: string, m: ModelIn) => request<Provider>("POST", `/providers/${encodeURIComponent(id)}/models`, m),
+  removeModel: (id: string, model: string) =>
+    request<Provider>("DELETE", `/providers/${encodeURIComponent(id)}/models/${model.split("/").map(encodeURIComponent).join("/")}`),
+  changeProvider: (id: string, change: ProviderChange) =>
+    request<Provider>(
       "PATCH",
       `/providers/${encodeURIComponent(id)}`,
       change,
@@ -488,7 +550,7 @@ export const api = {
     request<SeriesSet>("GET", `/metrics/series${q({ from: p.from, to: p.to, group: p.group, project: p.project, step: p.step })}`),
   notifications: () => request<NotificationsState>("GET", "/notifications"),
   addWebhook: (hook: WebhookNew) => request<NotificationsState>("POST", "/notifications/webhooks", hook),
-  changeWebhook: (name: string, change: { enabled?: boolean; events?: string[] }) =>
+  changeWebhook: (name: string, change: { enabled?: boolean; events?: string[]; url?: string; url_ref?: string }) =>
     request<NotificationsState>("PATCH", `/notifications/webhooks/${encodeURIComponent(name)}`, change),
   removeWebhook: (name: string) =>
     request<NotificationsState>("DELETE", `/notifications/webhooks/${encodeURIComponent(name)}`),

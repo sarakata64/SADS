@@ -36,14 +36,14 @@ Missions run end to end:
 | Audit | Verified | Hash chain with tamper detection (phase 6); intact after restore and after concurrent backups (phase 10) | — |
 | Providers | Partly verified | Contract tests for the OpenAI-compatible, Anthropic and Gemini adapters and for the CLI runtimes. Live: Claude Code (phases 4 and 9). The built-in agent loop works over real HTTP against a scripted OpenAI-compatible server (phase 9) | Only Claude Code has been verified live on this machine. Run `sads provider test` for each other provider. Gemini thought signatures in multi-turn tool use are not handled |
 | Knowledge | Verified | Scoped FTS5 with cross-project leak tests (search, API, prompts, injection attempts) (phase 8) | Keyword search only, no embeddings |
-| Monitoring | Verified | Metrics, heartbeats, `/health` services (phase 8) | No alerting; no external metrics export |
-| Dashboard | Verified | 14 Playwright scenarios on the real API (phases 7–8) | Tested on Chromium only |
+| Monitoring | Verified | Metrics, heartbeats, `/health` services (phase 8). Charts page, Prometheus endpoint, Grafana dashboard and alert rules (phase 14). Alerts reach the webhooks through the Alertmanager; the whole Docker stack is started and checked by a test (phase 15) | The observability stack was tested on Windows with Docker Desktop only |
+| Dashboard | Verified | 29 Playwright scenarios on the real API (phases 7–15) | Tested on Chromium only |
 | API | Verified | Token on every endpoint, WebSocket in-band auth, strict CSP; OpenAPI document checked against the code (phase 10) | Plain HTTP; no rate limiting; one token, full rights |
 | Installation | Verified | `install.ps1` on a clean copy of the tree, with isolated uv tools and `SADS_HOME`, twice (upgrade in place keeps the token). `install.sh` in a fresh `python:3.12-slim` container. Refusal when uv is missing (phase 10) | macOS not tested. The scripts never install prerequisites |
 | Docker image | Verified | Built from the tree; runs non-root; init, serve, dashboard, project registration, mission creation, healthcheck and in-container backup (phase 10) | No Claude Code or other agent CLI in the image. Repositories mounted from Windows need `safe.directory` |
 | Backup and restore | Verified | Round trip into another home with path rewriting; consistent snapshots under concurrent writes. Refusals: tampering, zip-slip, newer schema, running scheduler, open database, existing data without `--force` (phase 10) | Only the built-in SQLite database. Keychain secrets are not backed up |
 | License | MIT | `LICENSE`, declared in `pyproject.toml` | — |
-| Documentation | Done | Installation, user guide, API, security, operations, architecture, phase reports | — |
+| Documentation | Done | Installation, user guide, API, security, operations, architecture, phase reports; reference in English and French | — |
 
 ## Measured results
 

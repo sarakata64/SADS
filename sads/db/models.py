@@ -342,6 +342,22 @@ class NotificationCursor(Base):
     last_error_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
+class NotificationRetry(Base):
+    """A notice whose delivery failed, waiting to be sent again. The relay retries it
+    with growing delays for at most a day, then gives up (``notify.failed`` with no
+    ``retry_at``). Only the notice itself is kept: never the webhook's address."""
+
+    __tablename__ = "notification_retries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    webhook: Mapped[str] = mapped_column(String(64), index=True)
+    notice: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    first_failed_at: Mapped[datetime] = mapped_column(default=utcnow)
+    next_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    last_error: Mapped[str] = mapped_column(String(500), default="")
+
+
 # Tables created by raw SQL in migrations (FTS5 and its shadow tables): autogenerate
 # must not try to drop them.
 RAW_TABLE_PREFIXES = ("knowledge_fts",)

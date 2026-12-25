@@ -77,6 +77,16 @@ export function describeEvent(
       return { text: t("ev.providerResumed", { provider: str(p.provider_id) }), tone: "done" };
     case "budget.reached":
       return { text: t("ev.budgetReached", { provider: str(p.provider_id) }), tone: "attention" };
+    case "monitoring.alert": {
+      const firing = p.status === "firing";
+      const vars = { name: str(p.alertname), summary: str(p.summary) || str(p.alertname) };
+      return { text: t(firing ? "ev.alertFiring" : "ev.alertResolved", vars), tone: firing ? "attention" : "done" };
+    }
+    case "notify.failed":
+      return {
+        text: t(p.retry_at ? "ev.notifyRetry" : "ev.notifyGaveUp", { webhook: str(p.webhook) }),
+        tone: "attention",
+      };
     case "project.registered":
       return { text: t("ev.projectRegistered", { name: str(p.name) || str(p.project_id) }), tone: "neutral" };
     case "project.config_changed":

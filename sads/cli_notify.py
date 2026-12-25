@@ -51,6 +51,8 @@ def notify_list() -> None:
             if st["last_ok_at"]
             else "nothing sent yet"
         )
+        if st["waiting"]:
+            last += f" ({st['waiting']} waiting to be sent again)"
         scope = ",".join(hook.projects) or "all projects"
         typer.echo(
             f"{state} {hook.name:<16} {hook.kind:<8} {','.join(hook.events):<30} {scope}  {last}"
@@ -120,6 +122,37 @@ def notify_remove(name: str) -> None:
         raise _fail(exc) from exc
     forget_address(hook)
     typer.echo(f"removed {name}")
+
+
+@notify_app.command("address")
+def notify_address(
+    name: str,
+    url_ref: Annotated[
+        str | None,
+        typer.Option(
+            "--url-ref",
+            help="The new place of the address: env://VAR or secret://name. Omit to type "
+            "the new address; it is kept in the OS keychain.",
+        ),
+    ] = None,
+) -> None:
+    """Change where a webhook posts, keeping its events and projects."""
+    from sads.notify.config import load_notifications, update_webhook
+    from sads.notify.send import forget_address, store_address
+
+    settings = Settings()
+    try:
+        old = load_notifications(settings.home).webhook(name)
+        reference = url_ref
+        if reference is None:
+            address = typer.prompt("new webhook address", hide_input=True)
+            reference = store_address(name, address)
+        update_webhook(settings.home, name, url=reference)
+    except (SADSError, ValueError) as exc:
+        raise _fail(exc) from exc
+    if reference != old.url:
+        forget_address(old)
+    typer.echo(f"{name} now posts to the new address ('sads notify test {name}')")
 
 
 def _switch(name: str, enabled: bool) -> None:

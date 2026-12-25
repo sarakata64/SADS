@@ -7,7 +7,7 @@ This page lists **every setting of SADS** in one place: what it does, its defaul
 | # | What | File or source | Scope | A change takes effect |
 |---|---|---|---|---|
 | 1 | Installation | Environment variables `SADS_*` (or a `.env` file) | One process | At the next start of the process |
-| 2 | Models | `<SADS_HOME>/config/providers.yaml` | This machine | API and one-off commands: next use. `sads run`: at its next start |
+| 2 | Models | `<SADS_HOME>/config/providers.yaml` | This machine | From the next task, without restarting (the file is read again when it changes) |
 | 3 | Project | `.sads/project.yaml` in the project repository | One project | After a reload: **Reload** on the Projects page, or `POST /api/v1/projects/<name>/reload` (no restart) |
 | 4 | Mission plan | Proposed by `plan-auto`, or your own YAML/JSON (`sads mission plan`) | One mission | Fixed once the plan is approved |
 | 5 | Roles | `agents/<role>.md` in the SADS checkout | All projects | At the next start of `sads run` and `sads serve` |
@@ -117,6 +117,7 @@ routing:
 |---|---|
 | `sads provider init-claude [--force]` | Writes a Claude Code entry |
 | `sads provider list` | Validates the file and shows every model's effective capabilities |
+| `sads provider set <id> [--enable/--disable] [--budget N] [--no-budget] [--base-url URL] [--command CMD] [--timeout S] [--key-ref env://VAR] [--key]` | Changes one provider in place (`''` removes a value; `--key` asks for the key and keeps it in the OS keychain as `secret://provider-<id>`) |
 | `sads provider test <id> --model <model>` | Checks a model for real |
 | `sads secret set <name>` / `sads secret delete <name>` | Stores or removes a key in the OS keychain, to use as `secret://<name>` |
 
@@ -301,7 +302,8 @@ The Markdown body is added to the system prompt of every role that lists the ski
 | `sads up` | `--no-browser`, `--port`, `--max-concurrency N`, `--no-scheduler`, `--log-file file` (all output to a file). Starts only what is not running yet, then keeps it running: a service that stops is started again (it gives up after 6 stops in 10 minutes) |
 | `sads project check [path]` | `--gate NAME` (repeatable; default: every mandatory gate), `--base REF` (what the secret scan compares with; default: where the branch left the default branch). Runs the secret scan and the gates as SADS does, in declared order, on the current checkout. Exit code 0 when all pass, 1 otherwise, 2 for a configuration error. Needs no SADS database: usable in CI |
 | `sads provider resume <id>` | Ends a provider's pause now (for example once its account is topped up) and wakes the tasks waiting for it |
-| `sads provider set <id>` | `--enable/--disable`, `--budget USD`, `--no-budget`. Changes `providers.yaml` in place, keeps the previous file as `providers.yaml.bak`; no restart needed |
+| `sads provider set <id>` | `--enable/--disable`, `--budget USD`, `--no-budget`, `--base-url URL`, `--command CMD`, `--timeout S`, `--key-ref env://VAR` or `--key` (asks for the key; OS keychain). `''` removes a value. Changes `providers.yaml` in place, keeps the previous file as `providers.yaml.bak`; no restart needed |
+| `sads notify address <name>` | `--url-ref env://VAR` (or type the new address at the prompt). Keeps the webhook's events and projects |
 | `sads scheduler status`, `pause`, `resume`, `concurrency [N]` | Pause stops new work only; `concurrency` without N goes back to `SADS_MAX_CONCURRENCY`. Every scheduler obeys from its next tick |
 | `sads open` | `--print` (print the one-time sign-in link instead of opening it) |
 | `sads serve` | `--host`, `--port` (defaults: `SADS_API_HOST`, `SADS_API_PORT`), `--allow-remote` (required for a non-loopback address) |
@@ -352,11 +354,15 @@ What you can change from the dashboard while SADS runs, with the matching comman
 | Tasks run at once (1 to 16), or back to `SADS_MAX_CONCURRENCY` | Scheduler card: − and + | `sads scheduler concurrency [N]` | Event `scheduler.concurrency` |
 | Start a scheduler when none runs (after `sads up --no-scheduler` or `sads serve`) | Scheduler card: **Start the scheduler** | `sads run` | A child process of the API, output in `SADS_HOME/logs/scheduler.log` |
 | Switch a provider on or off, set or remove its daily budget | Providers page | `sads provider set <id> --enable/--disable`, `--budget N`, `--no-budget` | `providers.yaml`, rewritten in place (comments are not kept; the previous file is `providers.yaml.bak`). A running scheduler picks it up at its next routing, without restarting |
+| A provider's API address, command, timeout, data location, description and key | Providers page: **Edit** | `sads provider set <id> --base-url`, `--command`, `--timeout`, `--key-ref`, `--key` | `providers.yaml`. A key typed in the page or at the `--key` prompt goes to the OS keychain as `secret://provider-<id>`, never to the file, and is never shown again. Moving the key elsewhere, or removing the provider, deletes the one SADS kept |
+| Add, change or remove a model (capabilities, rank, prices, limits) | Providers page: **Add a model**, **Edit**, **Remove** | Edit the file | `providers.yaml`. The last model of a provider cannot be removed: remove the provider |
+| Add or remove a provider (OpenAI-compatible API, Anthropic, Gemini, Claude Code) | Providers page: **Add a provider**, **Remove** | Edit the file, or `sads provider init-claude` | `providers.yaml`. Removing a provider also removes it from `routing.preferences` and `routing.role_overrides`; its past runs and costs stay |
+| Routing: strategy, preferred providers or models, verified models only | Providers page: **How SADS chooses a model** | Edit the file | `providers.yaml`, `routing` |
 | End a provider's pause | Providers page or Overview: **Resume now** | `sads provider resume <id>` | Event `provider.resumed` |
-
 | Add, test, switch off or remove a webhook; the language of its messages | Settings: **Team notifications** | `sads notify add`, `test`, `enable`, `disable`, `remove` | `notifications.yaml` (previous file: `notifications.yaml.bak`); addresses in the OS keychain |
+| Change where a webhook posts, keeping its events and projects | Settings: **Change address** | `sads notify address <name> [--url-ref env://VAR]` | The new address replaces the old one in the keychain |
 
-Everything else (models, keys, new providers, project gates) stays in the files, where it is reviewed and versioned.
+What stays in the files only: project gates and instructions (`.sads/project.yaml`, reviewed and versioned with the code), and the rarely changed provider fields (`headers`, `command_template`, `extra_args`, `inherit_env`, `max_tokens_param`, `max_retries`, `routing.role_overrides`). An `external_cli` provider is declared in the file, because it needs a `command_template`.
 
 ---
 
@@ -389,7 +395,7 @@ webhooks:
 |---|---|
 | `needs_you` | `mission.plan_ready` (a plan waits for approval), `approval.requested`, `task.needs_human` |
 | `finished` | `mission.completed`, `mission.failed`, `mission.delivered`, `mission.cancelled`, `mission.planning_failed` |
-| `problems` | `task.failed`, `provider.paused` (out of credit, usage limit, outage…), `budget.reached` |
+| `problems` | `task.failed`, `provider.paused` (out of credit, usage limit, outage…), `budget.reached`, `alert.firing` and `alert.resolved` (Prometheus alerts passed on by an Alertmanager: [Observability](observability.md#alerts-to-your-team)) |
 
 `events` takes groups, kinds, or both. The default is the three groups.
 
@@ -411,12 +417,13 @@ with the headers `X-SADS-Event: <kind>` and, when `signing_key` is set, `X-SADS-
 | How often the scheduler looks for new events | Every 10 seconds |
 | A new webhook | Starts at the newest event: it never receives the history |
 | Retries | 3 attempts for network errors, HTTP 429 (honouring `Retry-After` up to 30 s) and 5xx. A 4xx is not retried |
-| Delivery | At most once: a notice whose attempts all failed is not sent again. The failure shows on the Settings page and in `sads notify list`, and is recorded as a `notify.failed` event (without the address) |
+| A notice that still fails | Kept and sent again after 1 min, 5 min, 15 min, 1 h, 3 h and 6 h; given up after the last try or 24 hours. Each failure shows on the Settings page and in `sads notify list` (with the number of notices waiting), and is recorded as a `notify.failed` event without the address: its `retry_at` is the next try, `null` once SADS gives up. A receiver that answered too late may get a notice twice |
+| A webhook switched off | Its waiting notices are kept for 24 hours, then given up; removing it drops them |
 | Missing address (`env://` not set, keychain entry gone) | Nothing is sent and the events wait, up to 24 hours |
 | Events older than 24 hours | Skipped (for example after the machine was off) |
 | More than 20 notices at once for one webhook | 19 are sent, then one "N more notices" |
 
-Commands: `sads notify list`, `sads notify add <name> --kind slack [--url-ref env://VAR] [--event needs_you ...] [--project my-app]`, `sads notify test <name>`, `sads notify enable|disable <name>`, `sads notify remove <name>`.
+Commands: `sads notify list`, `sads notify add <name> --kind slack [--url-ref env://VAR] [--event needs_you ...] [--project my-app]`, `sads notify test <name>`, `sads notify address <name> [--url-ref env://VAR]`, `sads notify enable|disable <name>`, `sads notify remove <name>`.
 
 ---
 

@@ -49,7 +49,7 @@ npm run test:e2e       # end-to-end tests against a real, throwaway SADS backend
 
 ## Documentation
 
-- **En français :** [documentation en français](docs/fr/README.md), avec deux tutoriels pas à pas ([site vitrine](docs/fr/tutoriel-site-vitrine.md), [application desktop en C++](docs/fr/tutoriel-app-stock-cpp.md)) et le [guide d'utilisation](docs/fr/guide-utilisateur.md)
+- **En français :** [documentation en français](docs/fr/README.md), avec deux tutoriels pas à pas ([site vitrine](docs/fr/tutoriel-site-vitrine.md), [application desktop en C++](docs/fr/tutoriel-app-stock-cpp.md)), le [guide d'utilisation](docs/fr/guide-utilisateur.md) et toute la documentation de référence
 - [Installation](docs/installation.md)
 - [User guide](docs/user-guide.md)
 - [Configuration reference](docs/configuration.md): every setting in one page
@@ -61,7 +61,7 @@ npm run test:e2e       # end-to-end tests against a real, throwaway SADS backend
 - [HTTP API](docs/api.md) and its [OpenAPI document](docs/api/openapi.json)
 - [Security](docs/security.md)
 - [Operations](docs/operations.md): services, monitoring, backup and restore, upgrades, troubleshooting
-- [Charts, Prometheus and Grafana](docs/observability.md): the Charts page, the Prometheus endpoint, a ready Grafana dashboard and alerts
+- [Charts, Prometheus, Alertmanager and Grafana](docs/observability.md): the Charts page, the Prometheus endpoint, a ready Grafana dashboard, and alerts sent to your team
 - [Readiness assessment](docs/readiness.md)
 - [Architecture](docs/architecture/ARCHITECTURE.md) and [phase reports](docs/phase-reports/)
 

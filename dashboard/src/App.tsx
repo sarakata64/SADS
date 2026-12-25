@@ -45,7 +45,7 @@ const PAGES: { path: string; key: MessageKey }[] = [
 ];
 
 function useRoute(): string[] {
-  const read = () => location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const read = () => location.hash.replace(/^#\/?/, "").split("?")[0]!.split("/").filter(Boolean);
   const [route, setRoute] = useState(read);
   useEffect(() => {
     const onChange = () => setRoute(read());

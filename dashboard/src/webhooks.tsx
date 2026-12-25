@@ -88,6 +88,20 @@ function HookRow({ hook, onChange }: { hook: WebhookView; onChange: (s: Notifica
   const [error, setError] = useState<string>();
   const [test, setTest] = useState<{ ok: boolean; error: string | null }>();
   const [busy, setBusy] = useState(false);
+  const [moving, setMoving] = useState(false);
+  const [address, setAddress] = useState("");
+  const [moved, setMoved] = useState(false);
+  const move = async () => {
+    setError(undefined);
+    try {
+      onChange(await api.changeWebhook(hook.name, { url: address }));
+      setAddress(""); // the address is not kept in the page
+      setMoving(false);
+      setMoved(true);
+    } catch (err) {
+      setError(message(err));
+    }
+  };
   const flip = async () => {
     const next = !on;
     setOn(next);
@@ -145,6 +159,39 @@ function HookRow({ hook, onChange }: { hook: WebhookView; onChange: (s: Notifica
         ) : (
           <span className="muted">{t("webhooks.nothingYet")}</span>
         )}
+        {hook.waiting ? <div className="hook-bad">{t("webhooks.waiting", { n: hook.waiting })}</div> : null}
+        {moved ? (
+          <div className="hook-ok saved" role="status">
+            {t("webhooks.moved")}
+          </div>
+        ) : null}
+        {moving ? (
+          <form
+            className="hook-move"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void move();
+            }}
+          >
+            <label>
+              {t("webhooks.newAddress")}
+              <input
+                type="password"
+                autoComplete="off"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="https://…"
+                required
+              />
+            </label>
+            <button type="submit" className="btn btn-secondary">
+              {t("webhooks.saveAddress")}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => setMoving(false)}>
+              {t("webhooks.cancel")}
+            </button>
+          </form>
+        ) : null}
         {test ? (
           <div className={test.ok ? "hook-ok saved" : "hook-bad"} role="status">
             {test.ok ? t("webhooks.testOk") : t("webhooks.testFailed", { error: test.error ?? "" })}
@@ -162,6 +209,17 @@ function HookRow({ hook, onChange }: { hook: WebhookView; onChange: (s: Notifica
         <div className="hook-actions">
           <button type="button" className="btn btn-secondary" disabled={busy} onClick={sendTest}>
             {busy ? t("webhooks.sending") : t("webhooks.test")}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              setMoving(true);
+              setMoved(false);
+            }}
+            aria-label={t("webhooks.changeAddressNamed", { name: hook.name })}
+          >
+            {t("webhooks.changeAddress")}
           </button>
           <button type="button" className="btn btn-danger" onClick={remove} aria-label={t("webhooks.removeNamed", { name: hook.name })}>
             {t("webhooks.remove")}

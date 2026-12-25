@@ -6,10 +6,12 @@
 |---|---|
 | Location | `<SADS_HOME>/config/providers.yaml`. That is `%LOCALAPPDATA%\SADS\config\providers.yaml` on Windows and `~/.local/share/sads/config/providers.yaml` on Linux |
 | Scope | This machine only. Never commit it to a repository |
-| Starting point | `sads provider init-claude` writes a Claude Code entry; `configs/providers.example.yaml` shows every provider type |
+| Starting point | `sads provider init-claude` writes a Claude Code entry; the dashboard's **Providers** page adds others; `configs/providers.example.yaml` shows every provider type |
 | Check | `sads provider list`, then `sads provider test <provider> --model <model>` |
 
-**When changes apply.** The API (`sads serve`) and one-off commands (`sads mission plan-auto`, `sads provider list`) read the file on every use. **The scheduler (`sads run`) reads it once, at startup: restart it after editing the file.**
+**When changes apply.** From the next task, without restarting anything: the API and one-off commands read the file on every use, and the scheduler (`sads run`) reads it again when it changes. If the new file is not valid, the scheduler keeps the last valid one and `sads provider list` says what is wrong.
+
+**From the dashboard.** The **Providers** page edits this file for you: a provider's switch, budget, address, command, timeout, data location and key; its models (capabilities, rank, limits, prices); new providers; and the `routing` section. A key typed there goes to the OS keychain as `secret://provider-<id>`, never to the file. The previous file is kept as `providers.yaml.bak`; comments are not kept. `headers`, `command_template`, `extra_args`, `inherit_env`, `max_tokens_param`, `max_retries` and `role_overrides` are edited in the file.
 
 ## An annotated example
 
@@ -47,7 +49,7 @@ If you swap the ranks, haiku writes (cheaper, weaker) and sonnet reviews. A mode
 
 | Field | Default | Meaning |
 |---|---|---|
-| `type` | required | `claude_code`, `openai_compat`, `anthropic`, `gemini` or `external_cli` (see below) |
+| `type` | required | `claude_code`, `openai_compat`, `anthropic`, `gemini` or `external_cli`  (see below) |
 | `enabled` | `true` | `false` keeps the entry but never routes to it |
 | `description` | `""` | Free text shown on the dashboard's Providers page |
 | `data_location` | `cloud` | Where your code goes: `cloud` (a third party), `self_hosted` (infrastructure you control), `local` (this machine). See [data classification](#data-location-and-project-classification) |
@@ -110,7 +112,7 @@ For each agent session, the router follows these steps:
    - belong to a provider not in the project's `allowed_providers`;
    - belong to a provider not allowed by the project's classification;
    - belong to a provider that has reached its daily budget;
-   - belong to a provider paused after rate-limit errors (circuit breaker);
+   - belong to a provider that is paused (out of credit, usage limit, repeated rate-limit errors);
    - lack a capability the role requires;
    - cannot act as an agent when the role must;
    - have not passed `sads provider test`, when `require_verified` is on.
@@ -145,7 +147,7 @@ routing:
 `daily_budget_usd` caps what one provider may spend per day (UTC). Before each agent session, SADS adds up the cost estimates of that provider's runs of the day. Once the cap is reached, the provider is no longer chosen.
 
 - The check happens **before** a session starts: a session already running can go slightly past the cap.
-- If no other provider is eligible, the next tasks fail with "daily budget … reached". They are retried, and after their last attempt they go to `needs_human`. Raise the cap (or wait for the next day), restart `sads run`, then `sads task requeue <id>`.
+- If no other provider is eligible, the next tasks wait for the next day (UTC) without using an attempt, and a `budget.reached` event is recorded once per provider and day. To go on earlier, raise the cap on the Providers page or with `sads provider set <id> --budget N`: waiting tasks pick it up at their next try. A task already in `needs_human` goes back with `sads task requeue <id>`.
 - **Where costs come from.** With `claude_code`, costs are the CLI's own estimates; with a Claude subscription they are not an invoice. With API types, costs come from `pricing`; without `pricing`, they count as zero and the cap never triggers.
 
 The Costs page shows spending per provider, model, project and mission.
@@ -225,6 +227,6 @@ routing:
 |---|---|
 | `sads provider list` fails | YAML syntax, an unknown field (fields are strict), a literal `api_key`, a missing `base_url` for `openai_compat` |
 | A task fails with "no provider satisfies this task" | The error lists each model and why it was rejected: missing capability, `allowed_providers`, classification, budget, provider disabled |
-| A change to the file has no effect on tasks | Restart `sads run`: the scheduler reads the file at startup |
+| A change to the file has no effect on tasks | `sads provider list`: if the new file is not valid, the scheduler keeps using the last valid one |
 | The review is marked "not independent" | Only one eligible model: declare a second model or provider |
 | `sads provider test` fails | For `claude_code`: is `claude` on PATH and logged in? For APIs: the URL, the key reference (`echo $env:VAR`, `sads secret set`), and the model id |

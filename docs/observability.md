@@ -1,9 +1,9 @@
-# Charts, Prometheus and Grafana
+# Charts, Prometheus, Alertmanager and Grafana
 
 SADS gives you its figures two ways:
 
 - **The Charts page of the dashboard**, with nothing to install: activity over a period you choose, in the manner of Grafana.
-- **A Prometheus endpoint**, for Prometheus and Grafana: long history, your own dashboards, alerts, and SADS next to your other services.
+- **A Prometheus endpoint**, for Prometheus and Grafana: long history, your own dashboards, alerts that reach your team chat, and SADS next to your other services.
 
 Both read the same recorded facts (runs, gate results, tasks, events). Neither stores anything twice in SADS.
 
@@ -21,6 +21,7 @@ Open **Charts** in the dashboard's menu.
 | Grouping | **Group by** outcome, role, provider, model or project (runs and cost) |
 | One project | **Project** |
 | Refresh | Every 10, 30 or 60 s. A preset period moves with the clock; a zoomed one stays where it is |
+| Share a view | The address keeps the period, grouping, project and refresh (`#/charts?range=7d&group=role`). **Copy link** puts it on the clipboard: whoever opens it, with the token, sees the same view |
 
 Panels: runs started, agents at work (the most runs in progress at the same moment in each interval), run duration (average and 95th percentile of the runs that ended), cost, tokens, gate results, and tasks finished (done, failed, waiting for a person). Above them are the totals of the period.
 
@@ -50,19 +51,20 @@ Each point is one interval: 1 minute for an hour, 15 minutes for a day, 3 hours 
 | `sads_provider_daily_budget_usd`, `sads_provider_spent_today_usd` | gauge | provider | Budget and spending today (UTC) |
 | `sads_events_total` | counter | topic | Missions created, finished, delivered; approvals; pauses; budgets reached; webhook failures |
 | `sads_webhook_failing` | gauge | webhook | The last delivery failed |
+| `sads_webhook_waiting` | gauge | webhook | Notices waiting to be sent again |
 | `sads_info` | gauge | version | Always 1 |
 
 Labels hold names only: project, role, provider, model, gate, state. No goal, title, path, error text or secret ever appears.
 
-### Start Prometheus and Grafana (Docker)
+### Start Prometheus, Alertmanager and Grafana (Docker)
 
 `docker/observability/` holds a ready setup:
 
 - Prometheus scrapes SADS every 30 s and keeps 90 days.
 - Grafana has the Prometheus data source and the **SADS** dashboard already loaded.
-- The alert rules are in `alerts.yml`.
+- The alert rules are in `alerts.yml`; the Alertmanager passes firing alerts on to SADS (`alertmanager.yml`).
 
-Both are published on 127.0.0.1 only.
+All three are published on 127.0.0.1 only (ports 9090, 9093 and 3000).
 
 On Windows, with SADS started by `sads up`:
 
@@ -75,10 +77,11 @@ Open <http://127.0.0.1:3000>: the SADS dashboard is the home page. Prometheus is
 
 | Situation | What to change |
 |---|---|
-| SADS on another port than 8765 | Copy `prometheus.yml` to `docker/observability/prometheus.local.yml`, change the target, and set `$env:SADS_PROMETHEUS_CONFIG = "prometheus.local.yml"` |
+| SADS on another port than 8765 | Copy `prometheus.yml` to `docker/observability/prometheus.local.yml` and `alertmanager.yml` to `alertmanager.local.yml`, change the port in both, and set `$env:SADS_PROMETHEUS_CONFIG = "prometheus.local.yml"` and `$env:SADS_ALERTMANAGER_CONFIG = "alertmanager.local.yml"` |
+| Your own alert rules | Copy `alerts.yml` to `alerts.local.yml`, edit it, and set `$env:SADS_ALERT_RULES = "alerts.local.yml"` |
 | `SADS_API_TOKEN` set instead of the token file | Write the token to a file only you can read, and point `SADS_TOKEN_FILE` to it |
 | SADS in Docker (`docker/compose.yaml`) | It publishes 127.0.0.1:8765 too, so the same setup works. Write the token to a file, outside the repository: `docker compose -f docker/compose.yaml exec api sads token show | Out-File -Encoding ascii -NoNewline $HOME\sads_token` (PowerShell; `> ~/sads_token` in a POSIX shell), and set `SADS_TOKEN_FILE` to that file |
-| Linux | Docker on Linux cannot reach the host's 127.0.0.1 through `host.docker.internal`. Run the Prometheus service with `network_mode: host` and the target `127.0.0.1:8765`, or install Prometheus as a package with the same `prometheus.yml` |
+| Linux | Docker on Linux cannot reach the host's 127.0.0.1 through `host.docker.internal`. Run the Prometheus and Alertmanager services with `network_mode: host` and the address `127.0.0.1:8765` in both files (then Prometheus reaches the Alertmanager on `127.0.0.1:9093`), or install them as packages with the same files |
 
 Stop it with `docker compose -f docker/observability/compose.yaml down`. Add `-v` to also delete the history.
 
@@ -88,7 +91,8 @@ Stop it with `docker compose -f docker/observability/compose.yaml down`. Add `-v
 
 Install Prometheus and Grafana, then:
 
-- use `docker/observability/prometheus.yml` with the target `127.0.0.1:8765` and `credentials_file` pointing to your token file;
+- use `docker/observability/prometheus.yml` with the target `127.0.0.1:8765`, `credentials_file` pointing to your token file and the Alertmanager on `127.0.0.1:9093`;
+- use `docker/observability/alertmanager.yml` with the address `http://127.0.0.1:8765/api/v1/alerts/prometheus` and the same token file;
 - in Grafana, add a Prometheus data source with the UID `sads-prometheus`;
 - import `docker/observability/grafana/dashboards/sads.json` (**Dashboards → New → Import**).
 
@@ -105,7 +109,7 @@ Install Prometheus and Grafana, then:
 
 ### Alerts
 
-`alerts.yml` defines six rules. Prometheus shows them on <http://127.0.0.1:9090/alerts>. To be notified, connect an Alertmanager or use Grafana alerting.
+`alerts.yml` defines six rules. Prometheus shows them on <http://127.0.0.1:9090/alerts>, and the Alertmanager on <http://127.0.0.1:9093>.
 
 | Alert | When |
 |---|---|
@@ -116,4 +120,22 @@ Install Prometheus and Grafana, then:
 | `SadsTasksNeedAPerson` | Tasks or approvals have waited for a person for 30 minutes |
 | `SadsWebhookFailing` | A webhook has been failing for 10 minutes |
 
-For messages in a team chat without Prometheus, use SADS's own webhooks ([Configuration, section 10](configuration.md#10-team-notifications-notificationsyaml)).
+### Alerts to your team
+
+The Alertmanager posts each alert to `POST /api/v1/alerts/prometheus` on SADS, with the API token read from the same file. SADS records it as a `monitoring.alert` event (name, state, severity, summary and provider only) and its webhooks pass it on:
+
+```text
+Prometheus  →  Alertmanager  →  SADS (/api/v1/alerts/prometheus)  →  Slack, Teams, Discord or JSON
+```
+
+- A webhook receives alerts when its events include the `problems` group (the default), or the kinds `alert.firing` and `alert.resolved`. Set the webhooks up first: [Configuration, section 10](configuration.md#10-team-notifications-notificationsyaml).
+- The message reads "Alert: SadsProviderPaused" with the rule's summary, and "Resolved: …" when it ends. It links to the Charts page.
+- Alerts that fire together are sent as one group after 30 s; an alert that lasts is repeated every 4 hours (`alertmanager.yml`).
+- The scheduler sends the messages, as for every notice: with no scheduler, they wait. `SadsUnreachable` cannot reach SADS by definition: the Alertmanager page shows it.
+- To send alerts somewhere SADS does not know, add a receiver to `alertmanager.yml` ([Alertmanager configuration](https://prometheus.io/docs/alerting/latest/configuration/)).
+
+Without Prometheus, SADS's own webhooks already tell your team when a provider is paused, a budget is reached or a task fails ([Configuration, section 10](configuration.md#10-team-notifications-notificationsyaml)).
+
+### Checking the setup automatically
+
+`uv run pytest -m packaging tests/packaging/test_observability.py` starts the three services in Docker next to a temporary SADS, with their own ports and project name, and checks that Prometheus reads SADS with the token, that the rules load, that an alert reaches a webhook through the Alertmanager and SADS, and that Grafana serves the dashboard with a working data source. It removes its containers and volumes afterwards.

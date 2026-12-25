@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -73,6 +74,36 @@ def test_cpp_template_gates_pass_on_the_rendered_project(tmp_path: Path) -> None
         )
         assert done.returncode == 0, f"gate {name} failed:\n{done.stdout}\n{done.stderr}"
     assert "100% tests passed" in done.stdout
+
+
+@pytest.mark.packaging  # installs pytest, ruff and mypy for the new project (network)
+@pytest.mark.skipif(shutil.which("uv") is None, reason="needs uv")
+def test_python_template_gates_pass_on_the_rendered_project(tmp_path: Path) -> None:
+    render_template(get_template("python-package"), tmp_path, name="stock-tool", description="S.")
+    config = load_project_config(tmp_path)
+    assert config is not None
+    assert list(config.gates) == ["unit", "lint", "types"]
+    # The project's own environment, not the one running these tests.
+    env = {
+        k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT")
+    }
+    outputs = {}
+    for name, gate in config.gates.items():
+        done = subprocess.run(
+            gate.command,
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            timeout=gate.timeout_s,
+        )
+        assert done.returncode == 0, f"gate {name} failed:\n{done.stdout}\n{done.stderr}"
+        outputs[name] = done.stdout
+    assert " passed" in outputs["unit"]
+    assert "All checks passed" in outputs["lint"]
+    assert "Success: no issues found" in outputs["types"]
+    assert (tmp_path / ".venv").is_dir()  # its own environment, inside the project
 
 
 def test_existing_files_are_never_overwritten(tmp_path: Path) -> None:

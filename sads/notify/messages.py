@@ -35,6 +35,9 @@ TEXT: dict[str, dict[str, str]] = {
         "provider.paused.text": "{reason}. Its tasks wait; SADS tries again around {until} UTC.",
         "budget.reached": "Daily budget reached: {provider}",
         "budget.reached.text": "Its tasks wait until the next day (UTC).",
+        "alert.firing": "Alert: {name}",
+        "alert.resolved": "Resolved: {name}",
+        "alert.text": "{summary}",
         "test": "Test from SADS",
         "test.text": "This webhook works.",
         "more": "{n} more notices",
@@ -75,6 +78,9 @@ TEXT: dict[str, dict[str, str]] = {
         ),
         "budget.reached": "Budget journalier atteint : {provider}",
         "budget.reached.text": "Ses tâches attendent le jour suivant (UTC).",
+        "alert.firing": "Alerte : {name}",
+        "alert.resolved": "Résolue : {name}",
+        "alert.text": "{summary}",
         "test": "Test depuis SADS",
         "test.text": "Ce webhook fonctionne.",
         "more": "{n} notifications de plus",
@@ -128,6 +134,9 @@ def _kind(event: Event) -> str | None:
         case "task.state_changed":
             to = p.get("to")
             return f"task.{to}" if to in ("needs_human", "failed") else None
+        case "monitoring.alert":
+            status = p.get("status")
+            return f"alert.{status}" if status in ("firing", "resolved") else None
         case (
             "approval.requested"
             | "mission.delivered"
@@ -192,6 +201,11 @@ def notice_for(
     elif kind == "budget.reached":
         values["provider"] = str(p.get("provider_id", ""))
         link = "#/costs"
+    elif kind.startswith("alert."):
+        text_key = "alert.text"
+        values["name"] = _short(str(p.get("alertname", "")))
+        values["summary"] = _short(str(p.get("summary") or p.get("alertname", "")))
+        link = "#/charts"
     return Notice(
         kind=kind,
         title=words[title_key].format(**values),

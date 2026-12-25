@@ -88,7 +88,7 @@ For each task whose prerequisites are done, the scheduler takes these steps:
 
 **If the scheduler stops or crashes,** `sads up` starts it again by itself; otherwise use **Start the scheduler** on the Overview, or `sads up`. Interrupted tasks are recovered, and agents resume their session where possible.
 
-**Steer it from the dashboard.** The Scheduler card (Overview and Settings) shows whether it runs, how many task slots are in use, and lets you pause it (work in progress finishes, nothing new starts), resume it, and change how many tasks run at once. On the Providers page you switch a provider on or off and set its daily budget; both apply without restarting.
+**Steer it from the dashboard.** The Scheduler card (Overview and Settings) shows whether it runs, how many task slots are in use, and lets you pause it (work in progress finishes, nothing new starts), resume it, and change how many tasks run at once. On the Providers page you switch a provider on or off, set its daily budget, change its address, timeout and key, add or edit its models, add a new provider (an OpenAI-compatible API such as OpenRouter or Ollama, Anthropic, Gemini, Claude Code) and choose how SADS picks a model. Everything applies from the next task, without restarting; a key typed there goes to the computer's keychain.
 
 Follow progress on the dashboard's Missions, Task and Runs pages, which update live. A mission page shows a progress bar, the plan as a dependency graph (each node is a task, tinted by its state, and pulsing while an agent works on it) and every agent session of the mission on a timeline. A task page shows the agent at work live while it runs. The Overview shows the key figures with their trend over the last day or week, a live timeline of agent sessions (hover a bar for its model, duration, outcome and cost), runs per hour over the last 24 hours by outcome, tasks by state, and the latest events written as sentences. Turn on desktop notifications in Settings to hear about plans to review, approvals and blocked tasks while the tab is in the background. From the CLI, use `sads mission show <id>`, `sads task list --mission <id>` and `sads task show <id>`.
 
@@ -138,7 +138,7 @@ A project never sees another project's knowledge. `sads knowledge search "<words
 | Where | What it shows |
 |---|---|
 | `sads metrics` or the Monitoring page | Success rates and durations by role and model, gate pass rates, queue depth, scheduler status |
-| The Charts page | Runs, agents at work, durations, cost, tokens, gates and tasks over a period you choose; drag to zoom. Prometheus and Grafana: [Charts, Prometheus and Grafana](observability.md) |
+| The Charts page | Runs, agents at work, durations, cost, tokens, gates and tasks over a period you choose; drag to zoom. **Copy link** shares the same view. Prometheus, Grafana and alerts to your team: [Charts, Prometheus and Grafana](observability.md) |
 | The Costs page | Token use and cost estimates per provider, model, project and mission. Each provider can have a daily budget (`daily_budget_usd`); when it is reached, tasks that need that provider wait for the next day (UTC) without losing attempts |
 | `sads health`, or `/api/v1/health` with your token | The installation's state |
 | `sads audit verify` | Checks the whole audit chain; exit code 2 if a record was altered |
@@ -152,14 +152,14 @@ Some failures are not the task's fault. SADS then waits instead of spending the 
 | No credit or quota left on the provider's account | Pauses the provider and checks again every 15 minutes. A banner on the Overview and Providers pages says so, and a desktop notification if you turned them on | Top up the account, then **Resume now** (or `sads provider resume <id>`) |
 | Usage limit of a subscription reached | Waits until the reset time when the provider gives it, otherwise 15 minutes | Nothing, or **Resume now** |
 | Rate limit, outage, network down | Short pause (2 to 5 minutes), then tries again | Nothing |
-| Daily budget reached (`daily_budget_usd`) | Tasks wait for the next day (UTC) | Raise the budget in `providers.yaml` and restart, or wait |
+| Daily budget reached (`daily_budget_usd`) | Tasks wait for the next day (UTC) | Raise the budget on the Providers page (or `sads provider set <id> --budget N`): it applies at once. Or wait |
 | SADS stopped, the PC restarted or went to sleep | The interrupted task starts again and resumes the agent's session when it can. Up to 3 interruptions per task do not count as attempts | Nothing. With `sads up`, a scheduler that stops is started again |
 
 If another provider in `providers.yaml` can do the work, SADS uses it during the pause. `sads doctor` lists every pause with what to do.
 
 ### Tell the team in its chat
 
-On **Settings → Team notifications**, add a webhook: a name, the service (Slack, Microsoft Teams, Discord, or another program as JSON), the webhook address the service gave you, and what it should receive: **Needs you** (a plan or an approval waits, a task asks for help), **Finished** (a mission completed, failed, was delivered or cancelled), **Problems** (a task failed, a provider paused, a budget was reached). **Send a test** checks it at once. The address is kept in the computer's keychain and is never shown again. The scheduler posts the messages within about 10 seconds; each says what happened and links to the page in the dashboard. Details: [Configuration, section 10](configuration.md#10-team-notifications-notificationsyaml).
+On **Settings → Team notifications**, add a webhook: a name, the service (Slack, Microsoft Teams, Discord, or another program as JSON), the webhook address the service gave you, and what it should receive: **Needs you** (a plan or an approval waits, a task asks for help), **Finished** (a mission completed, failed, was delivered or cancelled), **Problems** (a task failed, a provider paused, a budget was reached). **Send a test** checks it at once. The address is kept in the computer's keychain and is never shown again; **Change address** replaces it. A message that cannot be delivered is tried again for up to a day. The scheduler posts the messages within about 10 seconds; each says what happened and links to the page in the dashboard. Details: [Configuration, section 10](configuration.md#10-team-notifications-notificationsyaml).
 
 ## 8. Day-to-day commands
 
@@ -176,7 +176,7 @@ On **Settings → Team notifications**, add a webhook: a name, the service (Slac
 | Cancel | `sads mission cancel <id>`, `sads task cancel <id>` |
 | Retry a stuck task | `sads task requeue <id> --reason "..."` |
 | Show the API token | `sads token show` |
-| Store a provider key | `sads secret set <name>`, then use `secret://<name>` in `providers.yaml` |
+| Store a provider key | Providers page: **Edit**, then **type a key**. Or `sads provider set <id> --key`, or `sads secret set <name>` and `secret://<name>` in `providers.yaml` |
 | Back up | `sads backup create` (see [Operations](operations.md)) |
 
 Every command has `--help`.

@@ -82,6 +82,7 @@ Provider keys stored with `sads secret set` are read from the Windows Credential
 | Is everything up? | `GET /api/v1/health` (token required): database, schema, disk, and `services` for the scheduler heartbeat and each provider. The Docker image declares a healthcheck on it. `GET /livez` needs no token and only says the process is up |
 | Is the installation sound? | `sads health` checks the database and the schema without the server |
 | Is work flowing? | `sads metrics` or the Monitoring page: queue depth, success rates, gate pass rates, scheduler status. A scheduler not seen for 60 s is reported as down |
+| Over a period? | The Charts page, or Prometheus and Grafana: [Charts, Prometheus and Grafana](observability.md) |
 | Has anything been tampered with? | `sads audit verify`: exit code 0 if intact, 2 if broken |
 | What did it cost? | The Costs page, or `GET /api/v1/costs?days=30` |
 
@@ -106,7 +107,7 @@ sads backup restore <file.zip> --force   # existing data is moved aside first
 - The API token: a restored installation creates a new one, so sign in again.
 - Worktrees: they are transient, and tasks recreate them.
 - Locks and older backups.
-- Keys stored in the OS keychain or the environment: re-create them on a new machine.
+- Keys stored in the OS keychain or the environment (provider keys, webhook addresses): re-create them on a new machine.
 
 **What restore checks.** Restore refuses, without touching anything, in each of these cases:
 - the archive does not match its manifest;
@@ -130,10 +131,10 @@ sads backup restore <file.zip> --force   # existing data is moved aside first
 ## Upgrading
 
 1. Take a backup: `sads backup create`.
-2. Stop `sads run`, then `sads serve`.
+2. Stop `sads run`, then `sads serve` (or `sads down` if `sads up` started them).
 3. Update the code: `git pull` in the checkout, then run `scripts/install.ps1` or `scripts/install.sh` again. With Docker: `docker compose ... build`, then `up -d`.
 4. The install script runs `sads init`, which applies database migrations. Otherwise run `sads db upgrade`.
-5. Start `sads serve` and `sads run` again, and check `sads health`.
+5. Start `sads serve` and `sads run` again (or `sads up`), and check `sads health`.
 
 Migrations only move forward. To go back, restore the backup taken in step 1 with the older version.
 
@@ -143,9 +144,9 @@ Start with `sads doctor`: it reads the installation, the providers, the budgets,
 
 | Symptom | Cause and fix |
 |---|---|
-| Tasks stay `ready` | No scheduler is running (Monitoring page, `/health` services). Start `sads run`. Or no provider can serve the role: check the task's last error and `sads provider list` |
+| Tasks stay `ready` | No scheduler is running (Monitoring page, `/health` services): start `sads run`, or **Start the scheduler** on the Overview. Or the scheduler is paused. Or no provider can serve the role: check the task's last error and `sads provider list` |
 | A task is `needs_human` | It used all its attempts, or it hit something only a human can decide. Read `sads task show <id>` (last error, gate logs, review findings), fix the cause (for example a gate command), then `sads task requeue <id>` |
-| `retry_wait` keeps coming back | The same failure repeats. Read the evidence in the task. A rate-limited provider pauses itself (circuit breaker) instead of consuming attempts |
+| `retry_wait` keeps coming back | The same failure repeats. Read the evidence in the task. A provider that is rate-limited, out of credit or down pauses itself instead of consuming attempts |
 | A provider shows as failing | Run `sads provider test <id> --model <m>`. Check the key reference (`env://`, `secret://`) and the endpoint |
 | Delivery refused: `main` has moved | Someone committed to `main` during the mission. Merge `main` into the mission's integration branch, run `sads mission verify`, then approve the new commit |
 | Delivery refused: uncommitted changes | Your checkout of `main` is dirty. Commit or stash, then deliver again |
@@ -156,3 +157,4 @@ Start with `sads doctor`: it reads the installation, the providers, the budgets,
 | Dashboard shows "invalid token" | The token changed (for example after a restore). Run `sads open`, or `sads token show` and sign in again |
 | "This sign-in link is invalid, expired or already used" | A link from `sads up` / `sads open` works once, for 60 seconds. Run `sads open` for a new one |
 | `sads up` says the API did not answer | Another program uses the port (`--port`, or `SADS_API_PORT`), or the server failed: its error is printed above, or in `up.log` with `--log-file` |
+| A webhook sends nothing | `sads notify list`: an error, or notices waiting? Is a scheduler running? **Send a test** on the Settings page gives the exact reason |
