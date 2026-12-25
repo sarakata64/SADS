@@ -10,13 +10,16 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
 from sads.agents.roles import dispatchable_roles, get_role, load_roles
 from sads.core.enums import MissionStatus, RunOutcome
+from sads.core.errors import SADSError
 from sads.db.models import Mission, Project, Run, Task
 from sads.db.session import write_session
 from sads.db.types import utcnow
@@ -96,7 +99,13 @@ async def plan_mission(
     feedback: str | None = None
     stop_reason = f"no valid plan after {max_rounds} attempts"
     for _round in range(max_rounds):
-        result, run_id = await _run_planner(services, mission_id, feedback)
+        try:
+            result, run_id = await _run_planner(services, mission_id, feedback)
+        except PlanError:
+            raise  # the mission cannot be planned in its state: nothing to record
+        except SADSError as exc:  # no provider can run the Project Manager now
+            feedback, stop_reason = str(exc)[:4000], "no provider can plan it now"
+            break
         try:
             if not result.ok:
                 raise PlanError(result.error or "planner failed")
@@ -133,12 +142,50 @@ async def plan_mission(
 async def _run_planner(
     services: AgentServices, mission_id: str, feedback: str | None
 ) -> tuple[AgentRunResult, str]:
-    role = get_role(PLANNER_ROLE)
     with write_session(services.session_factory) as s:
         mission = s.get_one(Mission, mission_id)
         if mission.status not in (MissionStatus.DRAFT, MissionStatus.PLANNING):
             raise PlanError(f"mission is {mission.status}; only draft missions can be planned")
         project = s.get_one(Project, mission.project_id)
+        prompt = planning_prompt(mission.goal, project, feedback)
+        project_id, override = project.id, (mission.provider_override or {}).get("provider")
+
+    def start(s: Session) -> None:
+        # Checked again in the transaction that starts the run: two requests to plan
+        # the same mission cannot both go through.
+        current = s.get_one(Mission, mission_id)
+        if current.status not in (MissionStatus.DRAFT, MissionStatus.PLANNING):
+            raise PlanError(f"mission is {current.status}; only draft missions can be planned")
+        current.status = MissionStatus.PLANNING
+
+    return await run_read_only(
+        services,
+        project_id=project_id,
+        prompt=prompt,
+        schema=plan_schema(),
+        purpose="planning",
+        mission_id=mission_id,
+        override=override,
+        on_start=start,
+    )
+
+
+async def run_read_only(
+    services: AgentServices,
+    *,
+    project_id: str,
+    prompt: str,
+    schema: dict[str, Any],
+    purpose: str,
+    mission_id: str | None = None,
+    override: str | None = None,
+    on_start: Callable[[Session], None] | None = None,
+) -> tuple[AgentRunResult, str]:
+    """Run the Project Manager role on the project's repository, read-only, and return
+    its answer with the run id. Any change to the repository voids the answer."""
+    role = get_role(PLANNER_ROLE)
+    with write_session(services.session_factory) as s:
+        project = s.get_one(Project, project_id)
         repo = Path(project.repo_path)
         dummy = Task(project_id=project.id, role=role.name, title="plan", required_capabilities=[])
         candidate = (
@@ -149,16 +196,17 @@ async def _run_planner(
                     classification=project.classification,
                     role=role.name,
                     allowed_providers=project.allowed_providers,
-                    override=(mission.provider_override or {}).get("provider"),
+                    override=override,
                 )
             )
             .best
         )
-        mission.status = MissionStatus.PLANNING
+        if on_start is not None:
+            on_start(s)
         run = Run(
-            mission_id=mission.id,
+            mission_id=mission_id,
             project_id=project.id,
-            purpose="planning",
+            purpose=purpose,
             role=role.name,
             provider_id=candidate.provider_id,
             model=candidate.model,
@@ -185,13 +233,13 @@ async def _run_planner(
             model=candidate.model,
             workspace=repo,
             system_prompt=build_system_prompt(role, project_config(project)),
-            task_prompt=planning_prompt(mission.goal, project, feedback),
+            task_prompt=prompt,
             policy=policy,
             policy_path=run_dir / "policy.json",
             transcript_path=transcript,
             timeout_s=1800,
             max_turns=40,
-            json_schema=plan_schema(),
+            json_schema=schema,
         )
         s.commit()
         run_id = run.id
@@ -208,7 +256,7 @@ async def _run_planner(
         result = AgentRunResult(
             ok=False,
             summary=result.summary,
-            error=f"{REPO_MODIFIED}; plan discarded. Check these paths: {touched[:20]}",
+            error=f"{REPO_MODIFIED}; answer discarded. Check these paths: {touched[:20]}",
         )
 
     with write_session(services.session_factory) as s:

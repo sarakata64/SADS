@@ -54,6 +54,11 @@ def _register_work_commands() -> None:
 
     app.add_typer(notify_app, name="notify")
 
+    from sads.cli_queue import queue_app, roadmap_app
+
+    app.add_typer(queue_app, name="queue")
+    app.add_typer(roadmap_app, name="roadmap")
+
     from sads.cli_ops import backup_app
 
     app.add_typer(backup_app, name="backup")

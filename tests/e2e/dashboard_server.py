@@ -381,6 +381,44 @@ def _test_router(settings: object) -> object:
         engine.dispose()
         return {"ok": True}
 
+    @router.post("/e2e/roadmap")
+    def roadmap() -> dict[str, str]:
+        """A roadmap as the Project Manager would propose it, without running a model."""
+        from sqlalchemy import select
+
+        from sads.core.enums import RoadmapStatus
+        from sads.db.models import Project, Roadmap
+        from sads.db.session import create_db_engine, create_session_factory
+
+        engine = create_db_engine(settings.effective_database_url)
+        with create_session_factory(engine)() as s:
+            shop = s.scalars(select(Project).where(Project.name == "shop")).one()
+            proposed = Roadmap(
+                project_id=shop.id,
+                spec_path="README.md",
+                status=RoadmapStatus.PROPOSED,
+                proposal={
+                    "summary": "Two steps, as the brief asks.",
+                    "missions": [
+                        {
+                            "title": "Price list page",
+                            "goal": "Add a page that lists every price, as README.md asks.",
+                            "phase": "Phase 1",
+                        },
+                        {
+                            "title": "Price history",
+                            "goal": "Keep the history of every price change, with tests.",
+                            "phase": "Phase 2",
+                        },
+                    ],
+                },
+            )
+            s.add(proposed)
+            s.commit()
+            roadmap_id = proposed.id
+        engine.dispose()
+        return {"id": roadmap_id}
+
     router.state_keep = keep  # type: ignore[attr-defined]
     return router
 

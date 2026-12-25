@@ -79,6 +79,25 @@ sads mission approve <id-mission>
 
 Rien ne s'exécute avant cette approbation.
 
+### Plusieurs missions à la suite : la file
+
+Un gros projet, c'est plusieurs missions, l'une après l'autre : chacune part du résultat de la précédente, une fois celle-ci livrée. Au lieu de les créer une par une, mettez-les dans la **file de missions** du projet (page **File de missions**, ou la ligne de commande) :
+
+```powershell
+sads queue add shop "Rédiger les documents de conception" "Construire l'API du catalogue"
+sads queue list shop
+```
+
+Tant que le planificateur tourne (`sads up`), SADS démarre le premier objectif dès que le projet n'a plus de mission ouverte, et le chef de projet le planifie. Vous approuvez le plan, les agents travaillent, vous vérifiez et livrez ; puis la suivante démarre toute seule. Une mission en échec, ou que vous ne livrez pas, retient la file jusqu'à ce que vous la livriez ou l'annuliez. Mettre le planificateur en pause met aussi la file en pause.
+
+**À partir d'un cahier des charges.** Si le dépôt contient un cahier des charges (un brief, un backlog, `docs/SPEC.md`), laissez le chef de projet proposer les missions qu'il demande :
+
+```powershell
+sads roadmap propose shop docs/SPEC.md --instructions "la phase 1 seulement"
+```
+
+Il lit le document en lecture seule et propose une liste ordonnée : pour chaque mission, un titre et un objectif qui se suffit à lui-même, en suivant les phases demandées par le document. Relisez-la sur la page **File de missions** (modifiez titres et objectifs, retirez des missions) ou avec `sads roadmap export` / `edit`, puis approuvez-la : les missions rejoignent la fin de la file. Approuver une feuille de route ne lance aucun travail d'agent à lui seul ; le plan et la livraison de chaque mission demandent toujours votre approbation.
+
 ## 3. Pendant l'exécution
 
 Pour chaque tâche dont les prérequis sont terminés, le planificateur suit ces étapes :
@@ -183,6 +202,8 @@ Dans **Paramètres → Notifications d'équipe**, ajoutez un webhook : un nom, l
 | Réutiliser un fournisseur après l'avoir rechargé | `sads provider resume <id>` |
 | Prévenir l'équipe dans son chat | `sads notify add equipe --kind slack`, puis `sads notify test equipe` |
 | Créer un nouveau projet | `sads project init <chemin> --template static-web` |
+| Mettre des missions en file, l'une après l'autre | `sads queue add <projet> "<objectif>" ...`, `sads queue list <projet>` |
+| Proposer les missions d'un cahier des charges | `sads roadmap propose <projet> docs/SPEC.md`, puis `sads roadmap approve <id>` |
 | Lister projets, missions, tâches | `sads project list`, `sads mission list`, `sads task list` |
 | Annuler | `sads mission cancel <id>`, `sads task cancel <id>` |
 | Relancer une tâche bloquée | `sads task requeue <id> --reason "..."` |

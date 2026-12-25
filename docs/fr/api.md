@@ -64,6 +64,19 @@ Le fichier `openapi.json` commité est généré depuis le code (`uv run python 
 | POST | `/missions/{id}/verify` | Relancer toutes les gates sur le commit d'intégration |
 | POST | `/missions/{id}/deliver` | Demander l'approbation de livraison, ou livrer une fois approuvé |
 
+**File de missions et feuilles de route**
+
+| Méthode | Chemin | Rôle |
+|---|---|---|
+| GET | `/projects/{ref}/queue` | Les objectifs en attente dans l'ordre, ceux déjà démarrés (avec l'état de leur mission), `blocked_by` (la mission ouverte que la suivante attend) et `paused` |
+| POST | `/projects/{ref}/queue` | `{"goals": [{"goal", "title"?}]}` : ajouter à la fin, dans l'ordre (201). Le premier démarre quand le projet n'a plus de mission ouverte et que le planificateur tourne |
+| PATCH | `/queue/{id}` | `{"goal", "title", "index"}` (n'importe lesquels) : modifier un objectif en attente ou sa place (`index` 0 démarre en premier) |
+| DELETE | `/queue/{id}` | Retirer un objectif en attente |
+| POST | `/projects/{ref}/roadmaps` | `{"spec": "docs/SPEC.md", "instructions"?}` : le chef de projet lit le document (un chemin dans le dépôt, en lecture seule) et propose des missions (202 ; `roadmap.proposed` ou `roadmap.failed` suit) |
+| GET | `/projects/{ref}/roadmaps`, `/roadmaps/{id}` | Les feuilles de route, de la plus récente à la plus ancienne ; une feuille de route avec sa proposition |
+| PUT | `/roadmaps/{id}` | `{"proposal": {"summary", "missions": [{"title", "goal", "phase"}]}}` : remplacer les missions proposées avant de les approuver |
+| POST | `/roadmaps/{id}/approve`, `/roadmaps/{id}/reject` | Approuver : les missions rejoignent la fin de la file (inscrit au journal d'audit). Rejeter : `{"reason"?}` |
+
 **Tâches et exécutions**
 
 | Méthode | Chemin | Rôle |

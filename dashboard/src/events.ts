@@ -87,6 +87,20 @@ export function describeEvent(
         text: t(p.retry_at ? "ev.notifyRetry" : "ev.notifyGaveUp", { webhook: str(p.webhook) }),
         tone: "attention",
       };
+    case "queue.started":
+      return { text: t("ev.queueStarted", { title: mission }), tone: "active" };
+    case "queue.changed":
+      return { text: t("ev.queueChanged"), tone: "neutral" };
+    case "roadmap.requested":
+      return { text: t("ev.roadmapRequested", { spec: str(p.spec) }), tone: "active" };
+    case "roadmap.proposed":
+      return { text: t("ev.roadmapProposed", { n: str(p.missions), spec: str(p.spec) }), tone: "attention" };
+    case "roadmap.failed":
+      return { text: t("ev.roadmapFailed", { spec: str(p.spec) }), tone: "attention" };
+    case "roadmap.approved":
+      return { text: t("ev.roadmapApproved", { n: str(p.missions) }), tone: "done" };
+    case "roadmap.rejected":
+      return { text: t("ev.roadmapRejected"), tone: "neutral" };
     case "project.registered":
       return { text: t("ev.projectRegistered", { name: str(p.name) || str(p.project_id) }), tone: "neutral" };
     case "project.config_changed":

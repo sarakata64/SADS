@@ -88,6 +88,49 @@ export interface Mission {
   created_at: string;
   updated_at: string;
 }
+export interface QueuedMission {
+  id: string;
+  project_id: string;
+  title: string;
+  goal: string;
+  status: "waiting" | "started";
+  roadmap_id: string | null;
+  mission_id: string | null;
+  added_by: string;
+  created_at: string;
+  started_at: string | null;
+}
+export interface MissionQueue {
+  project_id: string;
+  waiting: QueuedMission[];
+  started: QueuedMission[];
+  blocked_by: { id: string; goal: string; status: string } | null;
+  paused: boolean;
+  mission_status: Record<string, string>;
+}
+export interface RoadmapMission {
+  title: string;
+  goal: string;
+  phase: string;
+}
+export interface RoadmapProposal {
+  summary: string;
+  missions: RoadmapMission[];
+}
+export interface Roadmap {
+  id: string;
+  project_id: string;
+  spec_path: string;
+  instructions: string;
+  status: "planning" | "proposed" | "approved" | "rejected" | "failed";
+  proposal: RoadmapProposal | null;
+  error: string;
+  run_id: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
 export interface Task {
   id: string;
   project_id: string;
@@ -503,6 +546,19 @@ export const api = {
   createMission: (project: string, goal: string) =>
     request<Mission>("POST", `/projects/${encodeURIComponent(project)}/missions`, { goal }),
   planAuto: (id: string) => request<Json>("POST", `/missions/${id}/plan-auto`),
+  queue: (project: string) => request<MissionQueue>("GET", `/projects/${project}/queue`),
+  addToQueue: (project: string, goals: { goal: string; title?: string }[]) =>
+    request<MissionQueue>("POST", `/projects/${project}/queue`, { goals }),
+  changeQueued: (id: string, change: { goal?: string; title?: string; index?: number }) =>
+    request<MissionQueue>("PATCH", `/queue/${id}`, change),
+  removeQueued: (id: string) => request<MissionQueue>("DELETE", `/queue/${id}`),
+  roadmaps: (project: string) => request<Roadmap[]>("GET", `/projects/${project}/roadmaps`),
+  proposeRoadmap: (project: string, spec: string, instructions: string) =>
+    request<Roadmap>("POST", `/projects/${project}/roadmaps`, { spec, instructions }),
+  editRoadmap: (id: string, proposal: RoadmapProposal) =>
+    request<Roadmap>("PUT", `/roadmaps/${id}`, { proposal }),
+  approveRoadmap: (id: string) => request<MissionQueue>("POST", `/roadmaps/${id}/approve`),
+  rejectRoadmap: (id: string) => request<Roadmap>("POST", `/roadmaps/${id}/reject`, {}),
   approvePlan: (id: string, reason: string) =>
     request<Mission>("POST", `/missions/${id}/approve`, { reason }),
   cancelMission: (id: string, reason: string) =>

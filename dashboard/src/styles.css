@@ -399,3 +399,11 @@ a:hover .graph-box, a:focus .graph-box { stroke-width: 2.5; }
   .ts-lines .ts-line { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
   .ts-bars .ts-bar { animation: none; }
 }
+
+/* Mission queue */
+.queue-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.queue-item { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 6px 0; }
+.queue-item > .stack { flex: 1; }
+.queue-text { display: flex; flex-direction: column; gap: 2px; flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; }
+.queue-text .muted { max-height: 6.5em; overflow: hidden; }
+.queue-n { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 1.8em; }

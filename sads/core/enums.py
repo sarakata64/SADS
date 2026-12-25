@@ -47,6 +47,19 @@ class MissionStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class QueueItemStatus(StrEnum):
+    WAITING = "waiting"  # in the queue, in order
+    STARTED = "started"  # became a mission
+
+
+class RoadmapStatus(StrEnum):
+    PLANNING = "planning"  # the Project Manager is reading the specification
+    PROPOSED = "proposed"  # waits for a person
+    APPROVED = "approved"  # its missions went into the queue
+    REJECTED = "rejected"
+    FAILED = "failed"
+
+
 class RunOutcome(StrEnum):
     RUNNING = "running"
     SUCCEEDED = "succeeded"

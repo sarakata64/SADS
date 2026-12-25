@@ -13,6 +13,7 @@ import { Approvals } from "./pages/Approvals";
 import { Costs } from "./pages/Costs";
 import { Knowledge } from "./pages/Knowledge";
 import { Missions } from "./pages/Missions";
+import { Queue } from "./pages/Queue";
 import { Monitoring } from "./pages/Monitoring";
 import { Charts } from "./pages/Charts";
 import { Overview } from "./pages/Overview";
@@ -32,6 +33,7 @@ const PAGES: { path: string; key: MessageKey }[] = [
   { path: "overview", key: "nav.overview" },
   { path: "projects", key: "nav.projects" },
   { path: "missions", key: "nav.missions" },
+  { path: "queue", key: "nav.queue" },
   { path: "runs", key: "nav.runs" },
   { path: "quality", key: "nav.quality" },
   { path: "security", key: "nav.security" },
@@ -228,6 +230,7 @@ function Shell() {
           {page === "overview" && <Overview />}
           {page === "projects" && <Projects />}
           {page === "missions" && <Missions selected={id} />}
+          {page === "queue" && <Queue projectId={id} />}
           {page === "tasks" && id && <TaskPage id={id} />}
           {page === "runs" && <Runs selected={id} />}
           {page === "quality" && <Quality />}

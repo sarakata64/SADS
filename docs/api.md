@@ -62,6 +62,19 @@ Binding to anything other than a loopback address needs `sads serve --allow-remo
 | POST | `/missions/{id}/verify` | Re-run all gates on the integration commit |
 | POST | `/missions/{id}/deliver` | Request delivery approval, or deliver once approved |
 
+**Mission queue and roadmaps**
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/projects/{ref}/queue` | Waiting goals in order, those already started (with their mission's status), `blocked_by` (the open mission the next one waits for) and `paused` |
+| POST | `/projects/{ref}/queue` | `{"goals": [{"goal", "title"?}]}`: append, in order (201). The first starts when the project has no open mission and the scheduler runs |
+| PATCH | `/queue/{id}` | `{"goal", "title", "index"}` (any): change a waiting goal or its place (`index` 0 starts next) |
+| DELETE | `/queue/{id}` | Remove a waiting goal |
+| POST | `/projects/{ref}/roadmaps` | `{"spec": "docs/SPEC.md", "instructions"?}`: the Project Manager reads the document (a path inside the repository, read-only) and proposes missions (202; `roadmap.proposed` or `roadmap.failed` follows) |
+| GET | `/projects/{ref}/roadmaps`, `/roadmaps/{id}` | Roadmaps, newest first; one roadmap with its proposal |
+| PUT | `/roadmaps/{id}` | `{"proposal": {"summary", "missions": [{"title", "goal", "phase"}]}}`: replace the proposed missions before approving |
+| POST | `/roadmaps/{id}/approve`, `/roadmaps/{id}/reject` | Approve: the missions join the end of the queue (audited). Reject: `{"reason"?}` |
+
 **Tasks and runs**
 
 | Method | Path | Purpose |

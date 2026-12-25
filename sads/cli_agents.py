@@ -367,6 +367,7 @@ def run_scheduler(
     from sads.orchestrator.dispatch import AgentStage, create_agent_services
     from sads.orchestrator.integrate import IntegrationStage
     from sads.orchestrator.quality import GatingStage, ReviewStage
+    from sads.orchestrator.queue import QueueRunner
     from sads.orchestrator.scheduler import Scheduler, SchedulerConfig
 
     settings = Settings()
@@ -404,6 +405,8 @@ def run_scheduler(
         )
         # Webhook notices go out next to the scheduling, never in its way.
         relay = asyncio.create_task(Relay(settings, factory).run_forever(stop))
+        # Queued missions start, and are planned, once the one before is delivered.
+        queue = asyncio.create_task(QueueRunner(services).run_forever(stop))
         try:
             await scheduler.run_forever(stop)
         finally:
@@ -411,6 +414,9 @@ def run_scheduler(
             await scheduler.drain()
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(relay, timeout=15)
+            with contextlib.suppress(BaseException):
+                # A planning run in progress is cut short: its mission goes back to draft.
+                await asyncio.wait_for(queue, timeout=15)
 
     try:
         asyncio.run(main())

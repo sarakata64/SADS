@@ -494,6 +494,7 @@ test("the scheduler and the providers can be steered from the dashboard", async 
   const toggle = page.getByRole("switch", { name: "In use" });
   await toggle.uncheck({ force: true });
   await expect(page.getByText("off: SADS does not use it")).toBeVisible();
+  await expect(toggle).toBeEnabled(); // one change at a time
   await toggle.check({ force: true });
   await expect(toggle).toBeChecked();
 });
@@ -578,11 +579,20 @@ test("charts show the period, zoom by dragging, isolate a series and show a tabl
   // Hovering shows the values of that moment; every panel follows the same crosshair.
   const plot = page.getByTestId("panel-runs-plot");
   const box = (await plot.boundingBox())!;
-  // (moved again until the tip shows: the first move can land while the panel still animates)
+  // The running run is in the last 15-minute interval, or in the one before when the clock
+  // passed a quarter hour since the server started: hover the last few intervals.
+  // (retried: the first move can land while the panel still animates)
+  const step = box.width / 96; // 24 h in 15-minute intervals
   await expect(async () => {
-    await page.mouse.move(box.x + box.width - 6, box.y + box.height / 2);
-    await page.mouse.move(box.x + box.width - 3, box.y + box.height / 2);
-    await expect(page.getByTestId("panel-runs-tip")).toContainText("running", { timeout: 1000 });
+    let seen = "";
+    for (let k = 0; k < 4 && !seen.includes("running"); k++) {
+      const x = box.x + box.width - 3 - k * step;
+      await page.mouse.move(x - 2, box.y + box.height / 2);
+      await page.mouse.move(x, box.y + box.height / 2);
+      const tip = page.getByTestId("panel-runs-tip");
+      seen = (await tip.count()) ? ((await tip.textContent()) ?? "") : "";
+    }
+    expect(seen).toContain("running");
   }).toPass({ timeout: 10_000 });
 
   // Dragging across the plot zooms in; Back returns to the previous range.
@@ -669,4 +679,50 @@ test("providers can be edited, given a key and models, added and removed", async
   await expect(page.getByRole("heading", { name: "ollama (openai_compat)" })).toHaveCount(0);
   const left = (await api(page, "GET", "/providers")) as { id: string }[];
   expect(left.map((x) => x.id)).toEqual(["local-llm"]);
+});
+
+test("goals wait in the mission queue, and a roadmap from a specification joins it", async ({ page }) => {
+  await login(page);
+  await menu(page, "Mission queue");
+  await page.getByLabel("Project", { exact: true }).selectOption({ label: "shop" });
+  // shop has missions that are not delivered: the queue waits for the oldest one.
+  await expect(page.getByTestId("queue-status")).toContainText("starts when this one is delivered or cancelled");
+
+  await page.getByLabel("Add goals (one per paragraph)").fill(
+    "Write the FAQ answers\n\nTranslate the FAQ into French",
+  );
+  await page.getByRole("button", { name: "Add 2 to the queue" }).click();
+  const waiting = page.getByTestId("queue-waiting").locator(":scope > li");
+  await expect(waiting).toHaveCount(2);
+  await waiting.nth(1).getByRole("button", { name: "Move up" }).click();
+  await expect(waiting.first()).toContainText("Translate the FAQ into French");
+
+  await page.getByRole("button", { name: "Edit Translate the FAQ into French" }).click();
+  await waiting.first().getByLabel("Title (optional)").fill("French FAQ");
+  await waiting.first().getByRole("button", { name: "Save" }).click();
+  await expect(waiting.first()).toContainText("French FAQ");
+  page.once("dialog", (d) => void d.accept());
+  await waiting.nth(1).getByRole("button", { name: "Remove" }).click();
+  await expect(waiting).toHaveCount(1);
+
+  // A document outside the repository is refused.
+  await page.getByLabel("Document (path in the repository)").fill("../secret.md");
+  await page.getByRole("button", { name: "Propose the missions" }).click();
+  await expect(page.getByRole("alert")).toContainText("inside the repository");
+
+  // A proposal as the Project Manager makes it: edited, trimmed, then approved.
+  await api(page, "POST", "/e2e/roadmap");
+  await page.reload();
+  await page.getByLabel("Project", { exact: true }).selectOption({ label: "shop" });
+  const proposal = page.getByTestId("roadmap-proposal");
+  await expect(proposal).toContainText("2 missions proposed from README.md");
+  await expect(proposal).toContainText("Phase: Phase 2");
+  await proposal.getByRole("button", { name: "Remove Price history" }).click();
+  await proposal.getByLabel("Title (optional)").fill("Price list page for customers");
+  await proposal.getByRole("button", { name: "Approve and queue 1" }).click();
+  await expect(page.getByTestId("roadmap-status")).toContainText("Missions from README.md queued");
+  await expect(waiting).toHaveCount(2);
+  await expect(waiting.nth(1)).toContainText("Price list page for customers");
+  const queue = (await api(page, "GET", "/projects/shop/queue")) as { waiting: { roadmap_id: string | null }[] };
+  expect(queue.waiting.map((i) => i.roadmap_id !== null)).toEqual([false, true]);
 });

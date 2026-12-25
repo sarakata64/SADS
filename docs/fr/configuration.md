@@ -308,6 +308,8 @@ Le corps Markdown est ajouté au prompt système de chaque rôle qui cite le ski
 | `sads provider resume <id>` | Termine tout de suite la pause d'un fournisseur (par exemple une fois son compte rechargé) et réveille les tâches qui l'attendaient |
 | `sads provider set <id>` | `--enable/--disable`, `--budget USD`, `--no-budget`, `--base-url URL`, `--command CMD`, `--timeout S`, `--key-ref env://VAR` ou `--key` (demande la clé ; trousseau du système). `''` retire une valeur. Modifie `providers.yaml` sur place, garde l'ancien fichier en `providers.yaml.bak` ; pas besoin de redémarrer |
 | `sads notify address <nom>` | `--url-ref env://VAR` (ou saisissez la nouvelle adresse à l'invite). Garde les événements et les projets du webhook |
+| `sads queue add <projet> [objectif ...]` | `--file objectifs.txt` (un objectif par paragraphe). Aussi `sads queue list <projet>`, `sads queue move <id> <place>` (1 démarre en premier), `sads queue remove <id>` |
+| `sads roadmap propose <projet> <document>` | `--instructions "..."` (ce dont tenir compte, par exemple « la phase 1 seulement »). Le document est un chemin à l'intérieur du dépôt. Ensuite `sads roadmap show <id>`, `export <id> fichier.json`, `edit <id> fichier.json`, `approve <id>`, `reject <id> --reason` |
 | `sads scheduler status`, `pause`, `resume`, `concurrency [N]` | La pause n'arrête que le nouveau travail ; `concurrency` sans N revient à `SADS_MAX_CONCURRENCY`. Chaque planificateur obéit dès son prochain tour |
 | `sads open` | `--print` (affiche le lien de connexion à usage unique au lieu de l'ouvrir) |
 | `sads serve` | `--host`, `--port` (défauts : `SADS_API_HOST`, `SADS_API_PORT`), `--allow-remote` (obligatoire pour une adresse autre que la boucle locale) |
@@ -397,9 +399,9 @@ webhooks:
 
 | Groupe | Types de notification |
 |---|---|
-| `needs_you` | `mission.plan_ready` (un plan attend votre approbation), `approval.requested`, `task.needs_human` |
+| `needs_you` | `mission.plan_ready` (un plan attend votre approbation), `approval.requested`, `task.needs_human`, `roadmap.proposed` (missions proposées à partir d'un cahier des charges) |
 | `finished` | `mission.completed`, `mission.failed`, `mission.delivered`, `mission.cancelled`, `mission.planning_failed` |
-| `problems` | `task.failed`, `provider.paused` (crédit épuisé, limite d'usage, panne…), `budget.reached`, `alert.firing` et `alert.resolved` (alertes Prometheus transmises par un Alertmanager : [Observabilité](observabilite.md#les-alertes-vers-votre-équipe)) |
+| `problems` | `task.failed`, `provider.paused` (crédit épuisé, limite d'usage, panne…), `budget.reached`, `roadmap.failed`, `alert.firing` et `alert.resolved` (alertes Prometheus transmises par un Alertmanager : [Observabilité](observabilite.md#les-alertes-vers-votre-équipe)) |
 
 `events` accepte des groupes, des types, ou les deux. Par défaut : les trois groupes.
 

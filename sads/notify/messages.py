@@ -35,6 +35,10 @@ TEXT: dict[str, dict[str, str]] = {
         "provider.paused.text": "{reason}. Its tasks wait; SADS tries again around {until} UTC.",
         "budget.reached": "Daily budget reached: {provider}",
         "budget.reached.text": "Its tasks wait until the next day (UTC).",
+        "roadmap.proposed": "Missions proposed from {spec}",
+        "roadmap.proposed.text": "{n} missions to review before they go into the queue.",
+        "roadmap.failed": "No missions proposed from {spec}",
+        "roadmap.failed.text": "The Project Manager could not propose them; see the dashboard.",
         "alert.firing": "Alert: {name}",
         "alert.resolved": "Resolved: {name}",
         "alert.text": "{summary}",
@@ -78,6 +82,12 @@ TEXT: dict[str, dict[str, str]] = {
         ),
         "budget.reached": "Budget journalier atteint : {provider}",
         "budget.reached.text": "Ses tâches attendent le jour suivant (UTC).",
+        "roadmap.proposed": "Missions proposées à partir de {spec}",
+        "roadmap.proposed.text": "{n} missions à relire avant qu'elles entrent dans la file.",
+        "roadmap.failed": "Aucune mission proposée à partir de {spec}",
+        "roadmap.failed.text": (
+            "Le chef de projet n'a pas pu les proposer ; voir le tableau de bord."
+        ),
         "alert.firing": "Alerte : {name}",
         "alert.resolved": "Résolue : {name}",
         "alert.text": "{summary}",
@@ -144,6 +154,8 @@ def _kind(event: Event) -> str | None:
             | "mission.planning_failed"
             | "provider.paused"
             | "budget.reached"
+            | "roadmap.proposed"
+            | "roadmap.failed"
         ):
             return event.topic
     return None
@@ -201,6 +213,10 @@ def notice_for(
     elif kind == "budget.reached":
         values["provider"] = str(p.get("provider_id", ""))
         link = "#/costs"
+    elif kind.startswith("roadmap."):
+        values["spec"] = _short(str(p.get("spec", "")))
+        values["n"] = str(p.get("missions", "?"))
+        link = f"#/queue/{project_id}" if project_id else "#/queue"
     elif kind.startswith("alert."):
         text_key = "alert.text"
         values["name"] = _short(str(p.get("alertname", "")))

@@ -33,6 +33,8 @@ from sads.core.enums import (
     GateStatus,
     MissionStatus,
     ProjectStatus,
+    QueueItemStatus,
+    RoadmapStatus,
     RunOutcome,
     TaskKind,
     TaskState,
@@ -106,6 +108,50 @@ class Mission(TimestampMixin, Base):
     delivered_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
+class QueuedMission(TimestampMixin, Base):
+    """A mission goal waiting its turn on a project (``sads.orchestrator.queue``).
+
+    When the project has no open mission (every earlier one delivered or cancelled), the
+    scheduler process turns the first waiting goal into a mission and plans it. The
+    person still approves the plan and the delivery."""
+
+    __tablename__ = "mission_queue"
+    __table_args__ = (Index("ix_mission_queue_project_status", "project_id", "status"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    title: Mapped[str] = mapped_column(String(200), default="")
+    goal: Mapped[str] = mapped_column(Text)
+    status: Mapped[QueueItemStatus] = mapped_column(
+        _enum(QueueItemStatus), default=QueueItemStatus.WAITING
+    )
+    roadmap_id: Mapped[str | None] = mapped_column(ForeignKey("roadmaps.id"), default=None)
+    mission_id: Mapped[str | None] = mapped_column(ForeignKey("missions.id"), default=None)
+    added_by: Mapped[str] = mapped_column(String(100), default="")
+    started_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
+class Roadmap(TimestampMixin, Base):
+    """Missions proposed by the Project Manager from a specification in the repository
+    (``sads.orchestrator.roadmap``). Approved, they go into the mission queue."""
+
+    __tablename__ = "roadmaps"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id"), index=True)
+    spec_path: Mapped[str] = mapped_column(String(500))
+    instructions: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[RoadmapStatus] = mapped_column(
+        _enum(RoadmapStatus), default=RoadmapStatus.PLANNING
+    )
+    proposal: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    error: Mapped[str] = mapped_column(Text, default="")
+    run_id: Mapped[str | None] = mapped_column(String(32), default=None)
+    decided_by: Mapped[str | None] = mapped_column(String(100), default=None)
+    decided_at: Mapped[datetime | None] = mapped_column(default=None)
+
+
 class Task(TimestampMixin, Base):
     __tablename__ = "tasks"
     __table_args__ = (
@@ -177,7 +223,8 @@ class Run(Base):
         ForeignKey("missions.id"), index=True, default=None
     )
     project_id: Mapped[str | None] = mapped_column(String(32), index=True, default=None)
-    purpose: Mapped[str] = mapped_column(String(32), default="task")  # task | planning | review
+    # task | planning | review | roadmap
+    purpose: Mapped[str] = mapped_column(String(32), default="task")
     role: Mapped[str] = mapped_column(String(64), default="")
     provider_id: Mapped[str] = mapped_column(String(100))
     model: Mapped[str] = mapped_column(String(200))

@@ -74,6 +74,25 @@ sads mission approve <mission-id>
 
 Nothing runs before this approval.
 
+### Several missions in a row: the queue
+
+A big project is several missions, one after another: each one starts from the result of the one before, once you have delivered it. Instead of creating them one by one, put them in the project's **mission queue** (**Mission queue** page, or the command line):
+
+```sh
+sads queue add shop "Write the design documents" "Build the catalogue API"
+sads queue list shop
+```
+
+While the scheduler runs (`sads up`), SADS starts the first goal as soon as the project has no open mission, and the Project Manager plans it. You approve the plan, the agents work, you verify and deliver; then the next one starts on its own. A mission that fails, or that you leave undelivered, holds the queue until you deliver or cancel it. Pausing the scheduler pauses the queue too.
+
+**From a specification.** If the repository holds a specification (a brief, a backlog, `docs/SPEC.md`), let the Project Manager propose the missions it calls for:
+
+```sh
+sads roadmap propose shop docs/SPEC.md --instructions "phase 1 only"
+```
+
+It reads the document read-only and proposes an ordered list: a title and a goal that stands on its own for each mission, following the phases the document asks for. Review it on the **Mission queue** page (change titles and goals, remove missions) or with `sads roadmap export` / `edit`, then approve it: the missions join the end of the queue. Approving a roadmap starts no agent work by itself; every mission's plan and delivery still need your approval.
+
 ## 3. What happens while it runs
 
 For each task whose prerequisites are done, the scheduler takes these steps:
@@ -172,6 +191,8 @@ On **Settings → Team notifications**, add a webhook: a name, the service (Slac
 | Use a provider again after topping it up | `sads provider resume <id>` |
 | Post to a team chat | `sads notify add team --kind slack`, then `sads notify test team` |
 | Start a new project | `sads project init <path> --template static-web` (`sads project templates` lists them) |
+| Queue missions to run one after another | `sads queue add <project> "<goal>" ...`, `sads queue list <project>` |
+| Propose the missions of a specification | `sads roadmap propose <project> docs/SPEC.md`, then `sads roadmap approve <id>` |
 | List projects, missions, tasks | `sads project list`, `sads mission list`, `sads task list` |
 | Cancel | `sads mission cancel <id>`, `sads task cancel <id>` |
 | Retry a stuck task | `sads task requeue <id> --reason "..."` |

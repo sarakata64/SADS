@@ -168,10 +168,14 @@ function Switch({ provider, onDone }: { provider: Provider; onDone: () => void }
   const { t } = useI18n();
   const [error, setError] = useState<string>();
   const [on, setOn] = useState(provider.enabled);
+  // One change at a time: two quick flips could otherwise reach the server out of order,
+  // or the reload after the first could undo the second on screen.
+  const [busy, setBusy] = useState(false);
   useEffect(() => setOn(provider.enabled), [provider.enabled]);
   const flip = async () => {
     const next = !on;
     setOn(next); // answer at once; go back if the server refuses
+    setBusy(true);
     setError(undefined);
     try {
       await api.changeProvider(provider.id, { enabled: next });
@@ -179,12 +183,21 @@ function Switch({ provider, onDone }: { provider: Provider; onDone: () => void }
     } catch (err) {
       setOn(!next);
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
   };
   return (
     <>
       <label className="switch">
-        <input type="checkbox" role="switch" checked={on} onChange={flip} aria-label={t("providers.enabled")} />
+        <input
+          type="checkbox"
+          role="switch"
+          checked={on}
+          disabled={busy}
+          onChange={flip}
+          aria-label={t("providers.enabled")}
+        />
         <span className="switch-track" aria-hidden="true" />
         {on ? t("providers.on") : t("providers.off")}
       </label>

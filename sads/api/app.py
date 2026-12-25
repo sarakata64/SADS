@@ -28,6 +28,7 @@ from sads.api.routes import (
     notify,
     observe,
     preview,
+    queue,
     system,
     work,
 )
@@ -98,6 +99,7 @@ def create_app(
         observe.router,
         knowledge.router,
         preview.router,
+        queue.router,
         *extra_routers,
     ):
         app.include_router(router, prefix=API_PREFIX, dependencies=protected)

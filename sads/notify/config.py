@@ -22,7 +22,12 @@ KINDS: tuple[str, ...] = ("slack", "teams", "discord", "json")
 
 # The kinds of notice, grouped by what they ask of a person.
 GROUPS: dict[str, tuple[str, ...]] = {
-    "needs_you": ("mission.plan_ready", "approval.requested", "task.needs_human"),
+    "needs_you": (
+        "mission.plan_ready",
+        "approval.requested",
+        "task.needs_human",
+        "roadmap.proposed",
+    ),
     "finished": (
         "mission.completed",
         "mission.failed",
@@ -34,6 +39,7 @@ GROUPS: dict[str, tuple[str, ...]] = {
         "task.failed",
         "provider.paused",
         "budget.reached",
+        "roadmap.failed",
         "alert.firing",  # from Prometheus, through an Alertmanager (docs/observability.md)
         "alert.resolved",
     ),
