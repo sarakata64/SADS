@@ -13,7 +13,6 @@ import { Approvals } from "./pages/Approvals";
 import { Costs } from "./pages/Costs";
 import { Knowledge } from "./pages/Knowledge";
 import { Missions } from "./pages/Missions";
-import { Queue } from "./pages/Queue";
 import { Monitoring } from "./pages/Monitoring";
 import { Charts } from "./pages/Charts";
 import { Overview } from "./pages/Overview";
@@ -33,7 +32,6 @@ const PAGES: { path: string; key: MessageKey }[] = [
   { path: "overview", key: "nav.overview" },
   { path: "projects", key: "nav.projects" },
   { path: "missions", key: "nav.missions" },
-  { path: "queue", key: "nav.queue" },
   { path: "runs", key: "nav.runs" },
   { path: "quality", key: "nav.quality" },
   { path: "security", key: "nav.security" },
@@ -205,7 +203,10 @@ function Shell() {
           <ul>
             {PAGES.map((p) => (
               <li key={p.path}>
-                <a href={`#/${p.path}`} aria-current={page === p.path ? "page" : undefined}>
+                <a
+                  href={`#/${p.path}`}
+                  aria-current={page === p.path || (p.path === "start" && page === "queue") ? "page" : undefined}
+                >
                   {t(p.key)}
                 </a>
               </li>
@@ -230,7 +231,7 @@ function Shell() {
           {page === "overview" && <Overview />}
           {page === "projects" && <Projects />}
           {page === "missions" && <Missions selected={id} />}
-          {page === "queue" && <Queue projectId={id} />}
+          {page === "queue" && <Start projectId={id} tab="several" />}
           {page === "tasks" && id && <TaskPage id={id} />}
           {page === "runs" && <Runs selected={id} />}
           {page === "quality" && <Quality />}

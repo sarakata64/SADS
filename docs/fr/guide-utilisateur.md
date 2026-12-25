@@ -81,7 +81,7 @@ Rien ne s'exécute avant cette approbation.
 
 ### Plusieurs missions à la suite : la file
 
-Un gros projet, c'est plusieurs missions, l'une après l'autre : chacune part du résultat de la précédente, une fois celle-ci livrée. Au lieu de les créer une par une, mettez-les dans la **file de missions** du projet (page **File de missions**, ou la ligne de commande) :
+Un gros projet, c'est plusieurs missions, l'une après l'autre : chacune part du résultat de la précédente, une fois celle-ci livrée. Au lieu de les créer une par une, mettez-les dans la **file de missions** du projet (page **Démarrer**, onglet **Plusieurs missions à la suite**, ou la ligne de commande) :
 
 ```powershell
 sads queue add shop "Rédiger les documents de conception" "Construire l'API du catalogue"
@@ -96,7 +96,7 @@ Tant que le planificateur tourne (`sads up`), SADS démarre le premier objectif 
 sads roadmap propose shop docs/SPEC.md --instructions "la phase 1 seulement"
 ```
 
-Il lit le document en lecture seule et propose une liste ordonnée : pour chaque mission, un titre et un objectif qui se suffit à lui-même, en suivant les phases demandées par le document. Relisez-la sur la page **File de missions** (modifiez titres et objectifs, retirez des missions) ou avec `sads roadmap export` / `edit`, puis approuvez-la : les missions rejoignent la fin de la file. Approuver une feuille de route ne lance aucun travail d'agent à lui seul ; le plan et la livraison de chaque mission demandent toujours votre approbation.
+Il lit le document en lecture seule et propose une liste ordonnée : pour chaque mission, un titre et un objectif qui se suffit à lui-même, en suivant les phases demandées par le document. Relisez-la dans le même onglet (modifiez titres et objectifs, changez l'ordre, retirez des missions) ou avec `sads roadmap export` / `edit`, puis approuvez-la : les missions rejoignent la fin de la file. Approuver une feuille de route ne lance aucun travail d'agent à lui seul ; le plan et la livraison de chaque mission demandent toujours votre approbation.
 
 ## 3. Pendant l'exécution
 

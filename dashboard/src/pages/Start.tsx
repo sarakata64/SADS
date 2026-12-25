@@ -1,11 +1,15 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { type Project, api } from "../api";
 import { useI18n } from "../i18n";
 import { Badge, ErrorBox, Loading, Section, useData } from "../ui";
+import { QueuePanels } from "./Queue";
 
-/** A guided start: check SADS is ready, pick or create a project, state a goal, get a
- * plan. The plan is then reviewed, edited if needed, and approved on the mission page. */
-export function Start({ projectId }: { projectId?: string }) {
+export type StartTab = "one" | "several";
+
+/** A guided start: check SADS is ready, pick or create a project, then either state one
+ * goal and get a plan (reviewed and approved on the mission page), or line up several
+ * missions that start one after another (the mission queue, `#/queue/<project>`). */
+export function Start({ projectId, tab = "one" }: { projectId?: string; tab?: StartTab }) {
   const { t } = useI18n();
   const health = useData(() => api.health(), []);
   const providers = useData(() => api.providers(), [], false);
@@ -13,6 +17,9 @@ export function Start({ projectId }: { projectId?: string }) {
   // An archived project takes no new mission: offer only the active ones.
   const projects = { ...all, data: all.data?.filter((p) => p.status === "active") };
   const [chosen, setChosen] = useState(projectId ?? "");
+  useEffect(() => {
+    if (projectId) setChosen(projectId);
+  }, [projectId]);
   const project = projects.data?.find((p) => p.id === (chosen || projects.data?.[0]?.id));
 
   return (
@@ -38,7 +45,13 @@ export function Start({ projectId }: { projectId?: string }) {
           {(rows) => (
             <label>
               {t("missions.project")}
-              <select value={project?.id ?? ""} onChange={(e) => setChosen(e.target.value)}>
+              <select
+                value={project?.id ?? ""}
+                onChange={(e) => {
+                  setChosen(e.target.value);
+                  if (tab === "several") location.hash = `#/queue/${e.target.value}`;
+                }}
+              >
                 {rows.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -52,7 +65,29 @@ export function Start({ projectId }: { projectId?: string }) {
           {t("start.newProject")} <a href="#/projects">{t("start.newProjectLink")}</a>
         </p>
       </Section>
-      {project ? <Goal project={project} /> : null}
+      {project ? (
+        <>
+          <div className="tabs" role="tablist" aria-label={t("start.how")}>
+            {(["one", "several"] as const).map((name) => (
+              <button
+                key={name}
+                type="button"
+                role="tab"
+                aria-selected={tab === name}
+                className={tab === name ? "tab tab-on" : "tab"}
+                onClick={() => {
+                  location.hash = name === "one" ? `#/start/${project.id}` : `#/queue/${project.id}`;
+                }}
+              >
+                {t(name === "one" ? "start.tabOne" : "start.tabSeveral")}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" className="stack">
+            {tab === "one" ? <Goal project={project} /> : <QueuePanels project={project.id} />}
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

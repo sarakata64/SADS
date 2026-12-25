@@ -1,4 +1,5 @@
-// The mission queue of a project, and missions proposed from a specification.
+// The mission queue of a project, and missions proposed from a specification (the
+// "Several missions" tab of the Start page).
 // Waiting goals start one after another: each once the mission before is delivered or
 // cancelled. A roadmap is the Project Manager's proposal, read from a document of the
 // repository; approved, its missions join the end of the queue.
@@ -16,42 +17,15 @@ export function splitGoals(text: string): string[] {
     .filter((g) => g.length > 0);
 }
 
-export function Queue({ projectId }: { projectId?: string }) {
+/** The "Several missions" tab of the Start page, for one project. */
+export function QueuePanels({ project }: { project: string }) {
   const { t } = useI18n();
-  const projects = useData(() => api.projects(), [], false);
-  const active = (projects.data ?? []).filter((p) => p.status === "active");
-  const project = projectId ?? active[0]?.id ?? "";
-
   return (
-    <div className="stack">
-      <Section title={t("queue.title")}>
-        <p className="muted">{t("queue.intro")}</p>
-        <label className="inline">
-          {t("missions.project")}{" "}
-          <select
-            aria-label={t("missions.project")}
-            value={project}
-            onChange={(e) => {
-              location.hash = `#/queue/${e.target.value}`;
-            }}
-          >
-            {active.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </Section>
-      {project ? (
-        <>
-          <QueueCard project={project} />
-          <RoadmapCard project={project} />
-        </>
-      ) : projects.data ? (
-        <p className="muted">{t("queue.noProject")}</p>
-      ) : null}
-    </div>
+    <>
+      <p className="muted">{t("queue.intro")}</p>
+      <QueueCard project={project} />
+      <RoadmapCard project={project} />
+    </>
   );
 }
 
@@ -250,6 +224,14 @@ function QueueItem({ item, index, last, onChange }: {
   );
 }
 
+/** ``items`` with the one at ``from`` moved to ``to``. */
+export function move<T>(items: T[], from: number, to: number): T[] {
+  const copy = [...items];
+  const [item] = copy.splice(from, 1);
+  if (item !== undefined) copy.splice(to, 0, item);
+  return copy;
+}
+
 function RoadmapCard({ project }: { project: string }) {
   const { t } = useI18n();
   const roadmaps = useData(() => api.roadmaps(project), [project]);
@@ -346,6 +328,7 @@ function RoadmapView({ roadmap, onDone }: { roadmap: Roadmap; onDone: () => void
     <div className="stack" data-testid="roadmap-proposal">
       <h3>{t("roadmap.proposed", { n: missions.length, spec: roadmap.spec_path })}</h3>
       {summary ? <p>{summary}</p> : null}
+      <p className="muted">{t("roadmap.order")}</p>
       <ol className="queue-list">
         {missions.map((m, n) => (
           <li key={n} className="queue-item roadmap-item">
@@ -362,6 +345,26 @@ function RoadmapView({ roadmap, onDone }: { roadmap: Roadmap; onDone: () => void
               {m.phase ? <span className="muted">{t("roadmap.phase", { phase: m.phase })}</span> : null}
             </div>
             <div className="actions">
+              {n > 0 ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  aria-label={t("roadmap.upOne", { name: m.title })}
+                  onClick={() => setMissions((all) => move(all, n, n - 1))}
+                >
+                  {t("queue.up")}
+                </button>
+              ) : null}
+              {n < missions.length - 1 ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  aria-label={t("roadmap.downOne", { name: m.title })}
+                  onClick={() => setMissions((all) => move(all, n, n + 1))}
+                >
+                  {t("queue.down")}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-secondary"

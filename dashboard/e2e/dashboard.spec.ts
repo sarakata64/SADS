@@ -683,8 +683,14 @@ test("providers can be edited, given a key and models, added and removed", async
 
 test("goals wait in the mission queue, and a roadmap from a specification joins it", async ({ page }) => {
   await login(page);
-  await menu(page, "Mission queue");
-  await page.getByLabel("Project", { exact: true }).selectOption({ label: "shop" });
+  await menu(page, "Start");
+  await page.getByRole("tab", { name: "Several missions, one after another" }).click();
+  await expect(page).toHaveURL(/#\/queue\//);
+  await expect(page.getByRole("navigation", { name: "main" }).getByRole("link", { name: "Start" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await page.getByRole("combobox", { name: "Project" }).selectOption({ label: "shop" });
   // shop has missions that are not delivered: the queue waits for the oldest one.
   await expect(page.getByTestId("queue-status")).toContainText("starts when this one is delivered or cancelled");
 
@@ -713,10 +719,15 @@ test("goals wait in the mission queue, and a roadmap from a specification joins 
   // A proposal as the Project Manager makes it: edited, trimmed, then approved.
   await api(page, "POST", "/e2e/roadmap");
   await page.reload();
-  await page.getByLabel("Project", { exact: true }).selectOption({ label: "shop" });
+  await page.getByRole("combobox", { name: "Project" }).selectOption({ label: "shop" });
   const proposal = page.getByTestId("roadmap-proposal");
   await expect(proposal).toContainText("2 missions proposed from README.md");
   await expect(proposal).toContainText("Phase: Phase 2");
+  // In the order they will run; the order can change before approval.
+  await proposal.getByRole("button", { name: "Move Price history up" }).click();
+  await expect(proposal.getByLabel("Title (optional)").first()).toHaveValue("Price history");
+  await proposal.getByRole("button", { name: "Move Price history down" }).click();
+  await expect(proposal.getByLabel("Title (optional)").first()).toHaveValue("Price list page");
   await proposal.getByRole("button", { name: "Remove Price history" }).click();
   await proposal.getByLabel("Title (optional)").fill("Price list page for customers");
   await proposal.getByRole("button", { name: "Approve and queue 1" }).click();
@@ -730,8 +741,10 @@ test("goals wait in the mission queue, and a roadmap from a specification joins 
 test("an archived project is not offered for a new mission", async ({ page }) => {
   await login(page);
   await api(page, "POST", "/projects/warehouse/archive");
-  for (const where of ["Missions & tasks", "Start", "Mission queue"]) {
-    await menu(page, where);
+  for (const where of ["Missions & tasks", "Start", "Several missions"]) {
+    if (where === "Several missions") {
+      await page.getByRole("tab", { name: "Several missions, one after another" }).click();
+    } else await menu(page, where);
     const options = page.getByRole("combobox", { name: "Project" }).locator("option");
     await expect(options.filter({ hasText: "shop" })).toHaveCount(1);
     await expect(options.filter({ hasText: "warehouse" })).toHaveCount(0);

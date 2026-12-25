@@ -20,7 +20,7 @@ No human step is removed: every plan and every delivery still waits for approval
 | API (`sads/api/routes/queue.py`) | `GET/POST /projects/{ref}/queue`, `PATCH/DELETE /queue/{id}`, `GET/POST /projects/{ref}/roadmaps` (202, runs in the background), `GET/PUT /roadmaps/{id}`, `POST /roadmaps/{id}/approve`, `/reject` |
 | CLI (`sads/cli_queue.py`) | `sads queue list/add/move/remove` (`add --file`: one goal per paragraph); `sads roadmap propose/show/export/edit/approve/reject` |
 | Notifications | `roadmap.proposed` in the **needs_you** group, `roadmap.failed` in **problems**, EN and FR, linking to the queue page. Queued missions already notify through `mission.plan_ready` |
-| Dashboard (`pages/Queue.tsx`) | A **Mission queue** page: project choice; what the next mission waits for (with a link) or that scheduling is paused; waiting goals numbered, with move up/down, edit, remove; several goals at once, one per paragraph; missions already started with their status. **Missions from a specification**: the document's path and instructions, then the proposal (titles and goals editable, missions removable) to approve into the queue or reject. Events of the queue and roadmaps are described in the activity feeds. EN and FR |
+| Dashboard (`pages/Queue.tsx`, `pages/Start.tsx`) | The **Start** page has two tabs after the project choice: **One mission** (as before) and **Several missions, one after another** (`#/queue/<project>`), so the menu has one entry to launch work. That tab shows what the next mission waits for (with a link) or that scheduling is paused; waiting goals numbered, with move up/down, edit, remove; several goals at once, one per paragraph; missions already started with their status. **Missions from a specification**: the document's path and instructions, then the proposal, in the order the missions will run (titles and goals editable, missions moved up or down or removed) to approve into the queue or reject. Events of the queue and roadmaps are described in the activity feeds. EN and FR |
 | Dashboard fixes | The **Missions & tasks** and **Start** pages offered archived projects for a new mission (the first one by default), which the API then refused: they offer only active projects now. The provider **In use** switch is disabled while its change is sent. Two quick flips could reach the server out of order, or the reload after the first could undo the second on screen |
 | Documentation | User guide (EN, FR): "Several missions in a row: the queue". Configuration (EN, FR): command options, notification groups. API (EN, FR). ARCHITECTURE: domain model, orchestration, dashboard |
 
@@ -42,13 +42,15 @@ All checks passed!
 Success: no issues found in 122 source files
 ```
 
-Dashboard build and browser tests. Ten full runs were made during the phase. The last two, after the fixes below and the archived-project scenario:
+Dashboard build and browser tests. Fifteen full runs were made during the phase. The last two, after the fixes below, the archived-project scenario and the merge of the queue into the Start page:
 
 ```
-✓ built in 428ms
+✓ built in 460ms
+  31 passed (1.1m)
   31 passed (1.2m)
-  31 passed (1.4m)
 ```
+
+Runs 12 and 13 failed in the queue scenario after the merge: the test looked for the project list by its exact label, which on the Start page also holds the options' text. It now finds it by role.
 
 ## Behaviour verified by tests
 
@@ -67,7 +69,7 @@ Dashboard build and browser tests. Ten full runs were made during the phase. The
 
 Playwright, "an archived project is not offered for a new mission": after archiving one, it is missing from the project lists of Missions & tasks, Start and Mission queue.
 
-Playwright, "goals wait in the mission queue, and a roadmap from a specification joins it": the queue of a project whose missions are not delivered says what it waits for; two goals added at once, reordered, retitled, one removed; a document outside the repository refused; a proposal edited, trimmed and approved, then found at the end of the queue with its roadmap id.
+Playwright, "goals wait in the mission queue, and a roadmap from a specification joins it", reached through the Start page's second tab: the queue of a project whose missions are not delivered says what it waits for; two goals added at once, reordered, retitled, one removed; a document outside the repository refused; a proposal reordered, edited, trimmed and approved, then found at the end of the queue with its roadmap id.
 
 ## Failures during the phase
 

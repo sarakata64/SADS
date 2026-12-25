@@ -76,7 +76,7 @@ Nothing runs before this approval.
 
 ### Several missions in a row: the queue
 
-A big project is several missions, one after another: each one starts from the result of the one before, once you have delivered it. Instead of creating them one by one, put them in the project's **mission queue** (**Mission queue** page, or the command line):
+A big project is several missions, one after another: each one starts from the result of the one before, once you have delivered it. Instead of creating them one by one, put them in the project's **mission queue** (**Start** page, tab **Several missions, one after another**, or the command line):
 
 ```sh
 sads queue add shop "Write the design documents" "Build the catalogue API"
@@ -91,7 +91,7 @@ While the scheduler runs (`sads up`), SADS starts the first goal as soon as the 
 sads roadmap propose shop docs/SPEC.md --instructions "phase 1 only"
 ```
 
-It reads the document read-only and proposes an ordered list: a title and a goal that stands on its own for each mission, following the phases the document asks for. Review it on the **Mission queue** page (change titles and goals, remove missions) or with `sads roadmap export` / `edit`, then approve it: the missions join the end of the queue. Approving a roadmap starts no agent work by itself; every mission's plan and delivery still need your approval.
+It reads the document read-only and proposes an ordered list: a title and a goal that stands on its own for each mission, following the phases the document asks for. Review it in the same tab (change titles and goals, reorder or remove missions) or with `sads roadmap export` / `edit`, then approve it: the missions join the end of the queue. Approving a roadmap starts no agent work by itself; every mission's plan and delivery still need your approval.
 
 ## 3. What happens while it runs
 
