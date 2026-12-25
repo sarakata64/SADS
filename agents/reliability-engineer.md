@@ -7,6 +7,7 @@ tools:
 - shell
 skills:
 - debugging
+- docker-deploy
 produces: analysis
 ---
 

@@ -23,22 +23,22 @@ SADS does not hand a whole project to one AI. It gives each task to an **agent**
 |---|---|---|---|---|
 | `project-manager` | read | — | project-analysis | Plans (needs `structured_output`) |
 | `software-architect` | read, write | `docs/**`, `adr/**`, `**/*.md` | project-analysis | Analysis |
-| `backend-engineer` | read, write, shell | everywhere | testing, debugging | Code |
-| `frontend-engineer` | read, write, shell | everywhere | testing, debugging, static-website | Code |
-| `mobile-engineer` | read, write, shell | everywhere | testing, debugging | Code |
-| `database-engineer` | read, write, shell | everywhere | testing | Code |
+| `backend-engineer` | read, write, shell | everywhere | testing, debugging, fastapi-backend, media-provenance | Code |
+| `frontend-engineer` | read, write, shell | everywhere | testing, debugging, static-website, nextjs-typescript | Code |
+| `mobile-engineer` | read, write, shell | everywhere | testing, debugging, flutter-mobile | Code |
+| `database-engineer` | read, write, shell | everywhere | testing, fastapi-backend | Code |
 | `ai-engineer` | read, write, shell | everywhere | testing | Code |
 | `systems-engineer` | read, write, shell | everywhere | debugging, performance-analysis | Code |
 | `network-engineer` | read, write, shell | everywhere | debugging, security-review | Code |
-| `devops-engineer` | read, write, shell | CI files, Dockerfiles, `docker/**`, `scripts/**`, `infra/**`, `deploy/**`, Markdown | release-management | Code |
+| `devops-engineer` | read, write, shell | CI files, Dockerfiles, `docker/**`, `scripts/**`, `infra/**`, `infrastructure/**`, `deploy/**`, Markdown | release-management, docker-deploy | Code |
 | `qa-engineer` | read, write, shell | test files only | testing | Code |
 | `release-manager` | read, write, shell | changelog, version files, `pyproject.toml`, `package.json`, Markdown | release-management | Code |
 | `documentation-agent` | read, write | `docs/**`, `**/*.md`, `README*`, `CHANGELOG*` | — | Analysis |
 | `code-reviewer` | read, shell | — | code-audit | Reviews (needs `structured_output`; independent) |
-| `security-auditor` | read, shell | — | security-review, code-audit | Analysis |
+| `security-auditor` | read, shell | — | security-review, code-audit, media-provenance | Analysis |
 | `compliance-reviewer` | read, shell | — | code-audit | Analysis |
 | `performance-engineer` | read, shell | — | performance-analysis | Analysis |
-| `reliability-engineer` | read, shell | — | debugging | Analysis |
+| `reliability-engineer` | read, shell | — | debugging, docker-deploy | Analysis |
 | `research-agent` | read, web | — | — | Analysis (the only role with web access) |
 | `master-orchestrator` | read | — | — | Not dispatched: SADS's orchestrator plays this part itself |
 
@@ -67,6 +67,7 @@ skills:
 - testing
 - debugging
 - static-website
+- nextjs-typescript
 ---
 
 # Frontend Engineer
@@ -131,7 +132,14 @@ description: How to build a fast, accessible static website without a framework.
 | `performance-analysis` | Measure, locate, then optimise | performance-engineer, systems-engineer |
 | `project-analysis` | Understand an unfamiliar repository quickly | project-manager, software-architect |
 | `release-management` | Prepare a release safely | release-manager, devops-engineer |
-| `static-website` | Accessible static site without framework or CDN | frontend-engineer |
+| `static-website` | Accessible static site without framework or CDN (only for a project with no framework) | frontend-engineer |
+| `nextjs-typescript` | Next.js in strict TypeScript with Tailwind: server components first, no secret in `NEXT_PUBLIC_`, type check, lint, tests and build | frontend-engineer |
+| `flutter-mobile` | Flutter for Android and iOS: secure storage, declared permissions, configuration through `--dart-define`, `flutter analyze` and `flutter test` | mobile-engineer |
+| `fastapi-backend` | FastAPI, Pydantic, SQLAlchemy 2.0, reversible Alembic migrations, PostgreSQL as the truth, Redis with TTLs, tests on a disposable database | backend-engineer, database-engineer |
+| `media-provenance` | SHA-256, Ed25519, RFC 3161 and C2PA with recognised libraries only: original kept byte for byte, canonical signed data, keys outside the repository, tests that tamper with the file | backend-engineer, security-auditor |
+| `docker-deploy` | Dockerfiles, Compose, Nginx, GitHub Actions, S3-compatible storage (R2), OpenTelemetry, Prometheus and Grafana; never deploys | devops-engineer, reliability-engineer |
+
+Every role receives its skills on every project. That is why each technology skill starts with the condition under which it applies ("Applies when the project's package.json depends on `next`"): on a project without that technology, the agent ignores it.
 
 **Adding a skill.**
 1. Create `skills/<name>/SKILL.md`.
@@ -191,7 +199,11 @@ Follow the project's component and styling conventions. Keep components accessib
 ## Skill: debugging
 ...
 ## Skill: static-website
+Applies only when the project is a plain static website with no framework ...
 - Plain HTML5, CSS and, only where it adds something, small vanilla JavaScript. ...
+## Skill: nextjs-typescript
+Applies when the project's package.json depends on `next`. Otherwise ignore this skill.
+...
 
 ## Project instructions (mon-site)
 Site vitrine en français pour « Atelier Lumière », un studio de photographie à Lyon.

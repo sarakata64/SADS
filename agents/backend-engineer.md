@@ -11,6 +11,8 @@ write_scope:
 skills:
 - testing
 - debugging
+- fastapi-backend
+- media-provenance
 ---
 
 # Backend Engineer

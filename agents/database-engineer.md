@@ -10,6 +10,7 @@ write_scope:
 - '**'
 skills:
 - testing
+- fastapi-backend
 ---
 
 # Database Engineer

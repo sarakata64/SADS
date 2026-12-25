@@ -8,6 +8,7 @@ tools:
 skills:
 - security-review
 - code-audit
+- media-provenance
 produces: analysis
 ---
 

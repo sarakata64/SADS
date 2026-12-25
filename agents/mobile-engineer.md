@@ -11,6 +11,7 @@ write_scope:
 skills:
 - testing
 - debugging
+- flutter-mobile
 ---
 
 # Mobile Engineer

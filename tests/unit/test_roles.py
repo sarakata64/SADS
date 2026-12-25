@@ -25,11 +25,48 @@ def test_catalogue() -> None:
     assert len(roles) == 20
     assert len(dispatchable_roles()) == 19
     assert not roles["master-orchestrator"].dispatchable
-    assert len(load_skills()) == 8
+    assert len(load_skills()) == 13
     assert "static-website" in roles["frontend-engineer"].skills
     for name, role in roles.items():
         assert role.prompt.strip(), name
         assert set(role.skills) <= set(load_skills()), name
+
+
+STACK_SKILLS = {
+    "nextjs-typescript": {"frontend-engineer"},
+    "flutter-mobile": {"mobile-engineer"},
+    "fastapi-backend": {"backend-engineer", "database-engineer"},
+    "media-provenance": {"backend-engineer", "security-auditor"},
+    "docker-deploy": {"devops-engineer", "reliability-engineer"},
+}
+
+
+def test_stack_skills_are_attached_and_scoped() -> None:
+    skills = load_skills()
+    roles = load_roles()
+    for skill, users in STACK_SKILLS.items():
+        assert {n for n, r in roles.items() if skill in r.skills} == users, skill
+        # Every role receives its skills on every project: a stack skill must
+        # say when it applies, so it stays silent on projects that do not use it.
+        assert skills[skill].body.splitlines()[2].startswith("Applies "), skill
+    # The static-site rules ("no framework") must not fight a framework skill.
+    assert "Applies only when" in skills["static-website"].body
+
+
+def test_skill_folder_matches_its_name() -> None:
+    root = Path(__file__).resolve().parents[2] / "skills"
+    for path in root.glob("*/SKILL.md"):
+        assert path.parent.name in load_skills(), path
+        assert load_skills()[path.parent.name].description, path
+
+
+def test_stack_skills_reach_the_prompt() -> None:
+    prompt = build_system_prompt(get_role("backend-engineer"), ProjectConfig(name="demo"))
+    assert "## Skill: fastapi-backend" in prompt
+    assert "## Skill: media-provenance" in prompt
+    assert "Never implement a cryptographic primitive" in prompt
+    devops = get_role("devops-engineer")
+    assert "infrastructure/**" in devops.write_scope
 
 
 def test_read_only_roles_cannot_write() -> None:

@@ -17,10 +17,12 @@ write_scope:
 - scripts/**
 - Makefile
 - infra/**
+- infrastructure/**
 - deploy/**
 - '**/*.md'
 skills:
 - release-management
+- docker-deploy
 ---
 
 # DevOps Engineer
