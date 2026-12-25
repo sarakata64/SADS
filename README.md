@@ -6,6 +6,17 @@ SADS is **provider-independent**. You bring your own LLMs: the Claude Code CLI, 
 
 > **Status: 0.1.0, first complete version.** All ten build phases are done and tested, including whole missions run end to end by real models. Read the [readiness assessment](docs/readiness.md) before relying on it: it is a single-user tool for your own machine.
 
+![The SADS dashboard: agents at work, a live timeline of agent runs, and runs over the last 24 hours](docs/images/dashboard-overview.png)
+
+<details>
+<summary>The Charts page (dark mode)</summary>
+
+![The Charts page: runs by role, agents at work, run duration and cost over 24 hours](docs/images/dashboard-charts.png)
+
+</details>
+
+*Screenshots of the real dashboard, filled with demonstration data. It is also available in French.*
+
 ## Quick start
 
 ```sh

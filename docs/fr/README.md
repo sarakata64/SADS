@@ -2,6 +2,10 @@
 
 SADS (Sarakata Agentic Development System) est une plateforme locale qui confie le développement logiciel à des agents d'IA, sous votre contrôle. Vous décrivez un objectif. SADS le découpe en tâches, les fait réaliser par des agents dans des branches séparées, vérifie chaque résultat avec vos propres tests et une revue indépendante, et ne touche à votre branche principale qu'après votre approbation.
 
+![Le tableau de bord de SADS : agents au travail, frise des exécutions en direct et exécutions des dernières 24 heures](../images/dashboard-overview.png)
+
+*Capture du vrai tableau de bord, avec des données de démonstration.*
+
 ## Par où commencer
 
 | Document | Pour |
