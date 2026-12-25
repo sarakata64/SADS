@@ -9,7 +9,9 @@ export function Start({ projectId }: { projectId?: string }) {
   const { t } = useI18n();
   const health = useData(() => api.health(), []);
   const providers = useData(() => api.providers(), [], false);
-  const projects = useData(() => api.projects(), []);
+  const all = useData(() => api.projects(), []);
+  // An archived project takes no new mission: offer only the active ones.
+  const projects = { ...all, data: all.data?.filter((p) => p.status === "active") };
   const [chosen, setChosen] = useState(projectId ?? "");
   const project = projects.data?.find((p) => p.id === (chosen || projects.data?.[0]?.id));
 

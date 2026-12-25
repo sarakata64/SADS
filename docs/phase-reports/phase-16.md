@@ -21,7 +21,7 @@ No human step is removed: every plan and every delivery still waits for approval
 | CLI (`sads/cli_queue.py`) | `sads queue list/add/move/remove` (`add --file`: one goal per paragraph); `sads roadmap propose/show/export/edit/approve/reject` |
 | Notifications | `roadmap.proposed` in the **needs_you** group, `roadmap.failed` in **problems**, EN and FR, linking to the queue page. Queued missions already notify through `mission.plan_ready` |
 | Dashboard (`pages/Queue.tsx`) | A **Mission queue** page: project choice; what the next mission waits for (with a link) or that scheduling is paused; waiting goals numbered, with move up/down, edit, remove; several goals at once, one per paragraph; missions already started with their status. **Missions from a specification**: the document's path and instructions, then the proposal (titles and goals editable, missions removable) to approve into the queue or reject. Events of the queue and roadmaps are described in the activity feeds. EN and FR |
-| Dashboard fix | The provider **In use** switch is disabled while its change is sent. Two quick flips could reach the server out of order, or the reload after the first could undo the second on screen |
+| Dashboard fixes | The **Missions & tasks** and **Start** pages offered archived projects for a new mission (the first one by default), which the API then refused: they offer only active projects now. The provider **In use** switch is disabled while its change is sent. Two quick flips could reach the server out of order, or the reload after the first could undo the second on screen |
 | Documentation | User guide (EN, FR): "Several missions in a row: the queue". Configuration (EN, FR): command options, notification groups. API (EN, FR). ARCHITECTURE: domain model, orchestration, dashboard |
 
 ## Verification (actual output)
@@ -42,12 +42,12 @@ All checks passed!
 Success: no issues found in 122 source files
 ```
 
-Dashboard build and browser tests. Eight full runs were made during the phase. The last two, after the fixes below:
+Dashboard build and browser tests. Ten full runs were made during the phase. The last two, after the fixes below and the archived-project scenario:
 
 ```
-✓ built in 415ms
-  30 passed (1.1m)
-  30 passed (1.1m)
+✓ built in 428ms
+  31 passed (1.2m)
+  31 passed (1.4m)
 ```
 
 ## Behaviour verified by tests
@@ -64,6 +64,8 @@ Dashboard build and browser tests. Eight full runs were made during the phase. T
 - without any allowed provider: the roadmap is `failed`, and a queued mission stays a draft with `mission.planning_failed` recorded;
 - the API end to end (proposal in the background, edit refused when invalid, approval, add, move, refused short goal, remove, 404, 401);
 - the command line (`queue add --file`, `move`, `remove`, `list`, `roadmap show/export/edit/approve`, refused second approval).
+
+Playwright, "an archived project is not offered for a new mission": after archiving one, it is missing from the project lists of Missions & tasks, Start and Mission queue.
 
 Playwright, "goals wait in the mission queue, and a roadmap from a specification joins it": the queue of a project whose missions are not delivered says what it waits for; two goals added at once, reordered, retitled, one removed; a document outside the repository refused; a proposal edited, trimmed and approved, then found at the end of the queue with its roadmap id.
 

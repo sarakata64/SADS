@@ -726,3 +726,14 @@ test("goals wait in the mission queue, and a roadmap from a specification joins 
   const queue = (await api(page, "GET", "/projects/shop/queue")) as { waiting: { roadmap_id: string | null }[] };
   expect(queue.waiting.map((i) => i.roadmap_id !== null)).toEqual([false, true]);
 });
+
+test("an archived project is not offered for a new mission", async ({ page }) => {
+  await login(page);
+  await api(page, "POST", "/projects/warehouse/archive");
+  for (const where of ["Missions & tasks", "Start", "Mission queue"]) {
+    await menu(page, where);
+    const options = page.getByRole("combobox", { name: "Project" }).locator("option");
+    await expect(options.filter({ hasText: "shop" })).toHaveCount(1);
+    await expect(options.filter({ hasText: "warehouse" })).toHaveCount(0);
+  }
+});

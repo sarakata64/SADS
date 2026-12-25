@@ -18,6 +18,8 @@ export function Missions({ selected }: { selected?: string }) {
   const { t } = useI18n();
   const missions = useData(() => api.missions(), []);
   const projects = useData(() => api.projects(), [], false);
+  // An archived project takes no new mission: offer only the active ones.
+  const active = (projects.data ?? []).filter((p) => p.status === "active");
   const [project, setProject] = useState("");
   const [goal, setGoal] = useState("");
   const [error, setError] = useState<string>();
@@ -26,7 +28,7 @@ export function Missions({ selected }: { selected?: string }) {
     e.preventDefault();
     setError(undefined);
     try {
-      const mission = await api.createMission(project || projects.data?.[0]?.id || "", goal);
+      const mission = await api.createMission(project || active[0]?.id || "", goal);
       setGoal("");
       location.hash = `#/missions/${mission.id}`;
     } catch (err) {
@@ -57,7 +59,7 @@ export function Missions({ selected }: { selected?: string }) {
             <label>
               {t("missions.project")}
               <select value={project} onChange={(e) => setProject(e.target.value)}>
-                {(projects.data ?? []).map((p) => (
+                {active.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>
