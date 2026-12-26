@@ -85,6 +85,9 @@ class Project(TimestampMixin, Base):
     )
     allowed_providers: Mapped[list[str] | None] = mapped_column(JSON, default=None)
     budget: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    # Per-task budget chosen from the dashboard or the CLI; it replaces the one of
+    # .sads/project.yaml. None: follow the file. {}: no limit. {"per_task_usd": 5.0}.
+    budget_override: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     status: Mapped[ProjectStatus] = mapped_column(
         _enum(ProjectStatus), default=ProjectStatus.ACTIVE
     )

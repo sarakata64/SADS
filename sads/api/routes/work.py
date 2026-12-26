@@ -23,6 +23,7 @@ from sads.api.schemas import (
     ReasonIn,
     ScanOut,
     StackOut,
+    TaskBudgetIn,
     TaskDetailOut,
     TaskOut,
     TemplateOut,
@@ -30,7 +31,12 @@ from sads.api.schemas import (
 from sads.core.enums import MissionStatus, TaskState
 from sads.db.models import Mission, Project
 from sads.orchestrator.missions import mission_tasks
-from sads.projects.registry import archive_project, get_project, reload_project_config
+from sads.projects.registry import (
+    archive_project,
+    get_project,
+    reload_project_config,
+    set_task_budget,
+)
 
 router = APIRouter()
 
@@ -119,6 +125,21 @@ def reload_project(ref: str, session: WriteSession) -> Project:
     project = get_project(session, ref)
     reload_project_config(session, project)
     services.reindex_knowledge(session, project.id)
+    session.commit()
+    return project
+
+
+@router.put("/projects/{ref}/budget", response_model=ProjectOut, tags=["projects"])
+def project_budget(ref: str, body: TaskBudgetIn, session: WriteSession, ctx: Ctx) -> Project:
+    """Choose the per-task budget in SADS, in place of the one in .sads/project.yaml."""
+    project = get_project(session, ref)
+    set_task_budget(
+        session,
+        project,
+        follow_file=body.follow_file,
+        per_task_usd=body.per_task_usd,
+        actor=ctx.settings.human_actor,
+    )
     session.commit()
     return project
 

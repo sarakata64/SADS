@@ -61,8 +61,70 @@ def register_project(
     return project
 
 
+TASK_BUDGET_MAX_USD = 1000.0
+
+
 def project_config(project: Project) -> ProjectConfig:
-    return ProjectConfig.model_validate(project.config)
+    """The project's configuration, with the per-task budget chosen in SADS (if any)
+    in place of the one written in ``.sads/project.yaml``."""
+    config = ProjectConfig.model_validate(project.config)
+    if project.budget_override is None:
+        return config
+    budget = {k: v for k, v in config.budget.items() if k != "per_task_usd"}
+    budget.update(project.budget_override)
+    return config.model_copy(update={"budget": budget})
+
+
+def task_budget(project: Project) -> float | None:
+    """The per-task budget in force (None: no limit)."""
+    value = project_config(project).budget.get("per_task_usd")
+    return None if value is None else float(value)
+
+
+def set_task_budget(
+    session: Session,
+    project: Project,
+    *,
+    follow_file: bool,
+    per_task_usd: float | None,
+    actor: str,
+) -> None:
+    """Choose the per-task budget in SADS, without touching the repository.
+
+    ``follow_file``: use the value of ``.sads/project.yaml`` again. Otherwise
+    ``per_task_usd`` is the limit, or None for no limit.
+    """
+    from sads.core.enums import AuditDecision
+    from sads.security.audit import append_audit
+
+    if follow_file:
+        project.budget_override = None
+        shown = "from .sads/project.yaml"
+    elif per_task_usd is None:
+        project.budget_override = {}
+        shown = "no limit"
+    else:
+        if not 0 < per_task_usd <= TASK_BUDGET_MAX_USD:
+            raise ConfigurationError(
+                f"a per-task budget is between 0 and {TASK_BUDGET_MAX_USD:g} USD"
+            )
+        project.budget_override = {"per_task_usd": round(float(per_task_usd), 2)}
+        shown = f"{per_task_usd:g} USD"
+    record_event(
+        session,
+        "project.budget_changed",
+        {"follow_file": follow_file, "per_task_usd": task_budget(project)},
+        project_id=project.id,
+    )
+    append_audit(
+        session,
+        actor=actor,
+        action="project.budget",
+        decision=AuditDecision.ALLOW,
+        target=project.name,
+        reason=f"per-task budget: {shown}",
+        project_id=project.id,
+    )
 
 
 def reload_project_config(session: Session, project: Project) -> bool:

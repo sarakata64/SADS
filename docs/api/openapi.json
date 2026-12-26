@@ -1468,6 +1468,18 @@
       },
       "ProjectOut": {
         "properties": {
+          "budget_override": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Override"
+          },
           "classification": {
             "$ref": "#/components/schemas/Classification"
           },
@@ -2563,6 +2575,31 @@
           "roles"
         ],
         "title": "StackOut",
+        "type": "object"
+      },
+      "TaskBudgetIn": {
+        "description": "The per-task budget: the file's value again, a limit in USD, or no limit (null).",
+        "properties": {
+          "follow_file": {
+            "default": false,
+            "title": "Follow File",
+            "type": "boolean"
+          },
+          "per_task_usd": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Task Usd"
+          }
+        },
+        "title": "TaskBudgetIn",
         "type": "object"
       },
       "TaskDetailOut": {
@@ -5637,6 +5674,64 @@
           }
         ],
         "summary": "Archive",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{ref}/budget": {
+      "put": {
+        "description": "Choose the per-task budget in SADS, in place of the one in .sads/project.yaml.",
+        "operationId": "project_budget_api_v1_projects__ref__budget_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskBudgetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Project Budget",
         "tags": [
           "projects"
         ]

@@ -161,7 +161,7 @@ instructions: |
 | `gates` | `{}` | The checks a task must pass (below) |
 | `write_scopes` | `{}` | Per role, the globs where it may write in this project. Replaces the role's own `write_scope` |
 | `allowed_providers` | none (all) | Provider ids this project may use |
-| `budget` | `{}` | Only `per_task_usd` is used: the cost limit of one agent session (task or review). Claude Code receives it as `--max-budget-usd`; the built-in agent loop stops when it is exceeded. The attempt then fails. Other keys are ignored |
+| `budget` | `{}` | Only `per_task_usd` is used: the cost limit of one agent session (task or review). Claude Code receives it as `--max-budget-usd`; the built-in agent loop stops when it is exceeded. The attempt then fails. Other keys are ignored. The per-task budget can also be chosen from the Projects page or with `sads project budget`: that choice is kept by SADS and replaces this value, without changing the file |
 | `max_parallel_tasks` | `1` | Tasks of this project that may run at once (1–16), within the scheduler's own limit |
 | `instructions` | `""` | Added to every agent's system prompt for this project |
 
@@ -311,6 +311,7 @@ The Markdown body is added to the system prompt of every role that lists the ski
 | `sads serve` | `--host`, `--port` (defaults: `SADS_API_HOST`, `SADS_API_PORT`), `--allow-remote` (required for a non-loopback address) |
 | `sads run` | `--max-concurrency N` (default `SADS_MAX_CONCURRENCY`), `--retry-base-seconds S` (default 30: first retry delay, doubled at each attempt, at most 30 minutes) |
 | `sads project add <path>` | `--config file.yaml` (use this configuration), `--write-config` (write it into the repository), `--accept-proposal` (use the scan's proposal) |
+| `sads project budget <project>` | Without option: shows the per-task budget in force and where it comes from. `--usd N` (a limit, above 0 and up to 1000), `--unlimited` (no limit), `--from-file` (the value of `.sads/project.yaml` again). Kept by SADS, recorded in the audit log; the repository is not changed. Used from the next agent session |
 | `sads project init <path>` | `--template name` (required; `sads project templates` lists them), `--name`, `--description`, `--no-commit`, `--no-register` |
 | `sads doctor`, `sads down`, `sads service install/uninstall/status` | none |
 | `sads backup create` | `--output file.zip` |
@@ -355,6 +356,7 @@ What you can change from the dashboard while SADS runs, with the matching comman
 | Pause the scheduler (nothing new starts; work in progress finishes its step), resume it | Scheduler card on the Overview or Settings | `sads scheduler pause`, `sads scheduler resume` | Events `scheduler.paused` / `scheduler.resumed` in the database: every scheduler process obeys on its next tick, and a restart keeps it |
 | Tasks run at once (1 to 16), or back to `SADS_MAX_CONCURRENCY` | Scheduler card: − and + | `sads scheduler concurrency [N]` | Event `scheduler.concurrency` |
 | Start a scheduler when none runs (after `sads up --no-scheduler` or `sads serve`) | Scheduler card: **Start the scheduler** | `sads run` | A child process of the API, output in `SADS_HOME/logs/scheduler.log` |
+| A project's per-task budget: an amount, no limit, or the value of `.sads/project.yaml` | Projects page: **Budget per task** column | `sads project budget <project> --usd N`, `--unlimited`, `--from-file` | SADS's database (not the project's repository), event `project.budget_changed` and the audit log. Used from the next agent session |
 | Switch a provider on or off, set or remove its daily budget | Providers page | `sads provider set <id> --enable/--disable`, `--budget N`, `--no-budget` | `providers.yaml`, rewritten in place (comments are not kept; the previous file is `providers.yaml.bak`). A running scheduler picks it up at its next routing, without restarting |
 | A provider's API address, command, timeout, data location, description and key | Providers page: **Edit** | `sads provider set <id> --base-url`, `--command`, `--timeout`, `--key-ref`, `--key` | `providers.yaml`. A key typed in the page or at the `--key` prompt goes to the OS keychain as `secret://provider-<id>`, never to the file, and is never shown again. Moving the key elsewhere, or removing the provider, deletes the one SADS kept |
 | Add, change or remove a model (capabilities, rank, prices, limits) | Providers page: **Add a model**, **Edit**, **Remove** | Edit the file | `providers.yaml`. The last model of a provider cannot be removed: remove the provider |

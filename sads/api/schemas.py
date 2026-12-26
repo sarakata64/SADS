@@ -80,7 +80,16 @@ class ProjectOut(BaseModel):
     status: ProjectStatus
     config: dict[str, Any]
     config_sha: str
+    # Per-task budget chosen in SADS: None follows .sads/project.yaml, {} is no limit.
+    budget_override: dict[str, Any] | None = None
     created_at: datetime
+
+
+class TaskBudgetIn(BaseModel):
+    """The per-task budget: the file's value again, a limit in USD, or no limit (null)."""
+
+    follow_file: bool = False
+    per_task_usd: float | None = Field(default=None, gt=0, le=1000)
 
 
 class StackOut(BaseModel):

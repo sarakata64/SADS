@@ -43,6 +43,7 @@ Binding to anything other than a loopback address needs `sads serve --allow-remo
 | POST | `/projects` | `{"path", "config"?, "write_config"?}`: register |
 | GET | `/projects`, `/projects/{name-or-id}` | List, show |
 | POST | `/projects/{ref}/reload` | Re-read `.sads/project.yaml` and re-index knowledge |
+| PUT | `/projects/{ref}/budget` | Per-task budget kept by SADS in place of the file's: `{"per_task_usd": 5}`, `{"per_task_usd": null}` (no limit) or `{"follow_file": true}` |
 | POST | `/projects/{ref}/archive` | Archive |
 | GET | `/templates` | Project templates: name, description, files |
 | POST | `/projects/init` | `{"path", "template", "name"?, "description"?}`: create the folder and repository from a template, commit, register (`201`). Never overwrites a file |

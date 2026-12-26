@@ -335,6 +335,38 @@ test("projects show their configuration, reload, and start from a template", asy
   await expect(page.getByRole("alert").filter({ hasText: "studio" })).toContainText("nothing was written");
 });
 
+test("the per-task budget of a project is set from the dashboard, without touching its file", async ({ page }) => {
+  await login(page);
+  await menu(page, "Projects");
+  const row = page.getByTestId("project-table").getByRole("row", { name: /shop/ }).first();
+  const amount = row.getByLabel("Budget per task for shop (USD)");
+  await expect(row).toContainText("from .sads/project.yaml");
+
+  await amount.fill("0");
+  await row.getByRole("button", { name: "Save" }).click();
+  await expect(row.getByRole("alert")).toContainText("above 0 and up to 1000");
+
+  await amount.fill("5");
+  await row.getByRole("button", { name: "Save" }).click();
+  await expect(row.getByRole("status")).toContainText("Saved");
+  await expect(row).toContainText("set here");
+  let shop = (await api(page, "GET", "/projects/shop")) as { budget_override: unknown; config: { budget?: unknown } };
+  expect(shop.budget_override).toEqual({ per_task_usd: 5 });
+
+  await amount.fill("");
+  await row.getByRole("button", { name: "Save" }).click();
+  await expect(amount).toHaveValue("");
+  await expect(amount).toHaveAttribute("placeholder", "no limit");
+  shop = (await api(page, "GET", "/projects/shop")) as typeof shop;
+  expect(shop.budget_override).toEqual({});
+
+  await row.getByRole("button", { name: "Use the file's value" }).click();
+  await expect(row).toContainText("from .sads/project.yaml");
+  await expect(row.getByRole("button", { name: "Use the file's value" })).toHaveCount(0);
+  shop = (await api(page, "GET", "/projects/shop")) as typeof shop;
+  expect(shop.budget_override).toBeNull();
+});
+
 test("a mission shows its progress, its graph and a sandboxed preview", async ({ page }) => {
   await login(page);
   await page.getByRole("link", { name: "Missions & tasks" }).click();

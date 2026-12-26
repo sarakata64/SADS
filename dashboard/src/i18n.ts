@@ -179,7 +179,7 @@ const en = {
   "plan.reset": "Undo changes",
   "plan.save": "Save the plan",
   "projects.config": "Configuration",
-  "projects.configHelp": "As SADS applies it. To change it, edit .sads/project.yaml in the repository, commit, then Reload.",
+  "projects.configHelp": "As written in .sads/project.yaml. To change it, edit that file in the repository, commit, then Reload. The per-task budget can also be chosen in its column; that choice replaces the file's value.",
   "projects.reload": "Reload",
   "projects.reloaded": "Configuration reloaded.",
   "projects.fromTemplate": "New project from a template",
@@ -543,6 +543,13 @@ const en = {
   "roadmap.upOne": "Move {name} up",
   "roadmap.downOne": "Move {name} down",
   "roadmap.order": "In the order they will run: the first starts first.",
+  "projects.taskBudget": "Budget per task",
+  "projects.taskBudgetOf": "Budget per task for {name} (USD)",
+  "projects.taskBudgetInvalid": "Enter an amount above 0 and up to 1000, or leave it empty for no limit.",
+  "projects.noLimit": "no limit",
+  "projects.useFile": "Use the file's value",
+  "projects.budgetFromFile": "from .sads/project.yaml",
+  "projects.budgetFromSads": "set here",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -731,7 +738,7 @@ const fr: Messages = {
   "plan.reset": "Annuler les modifications",
   "plan.save": "Enregistrer le plan",
   "projects.config": "Configuration",
-  "projects.configHelp": "Telle que SADS l'applique. Pour la changer, modifiez .sads/project.yaml dans le dépôt, commitez, puis cliquez sur Recharger.",
+  "projects.configHelp": "Telle qu'écrite dans .sads/project.yaml. Pour la changer, modifiez ce fichier dans le dépôt, commitez, puis cliquez sur Recharger. Le budget par tâche peut aussi se choisir dans sa colonne ; ce choix remplace la valeur du fichier.",
   "projects.reload": "Recharger",
   "projects.reloaded": "Configuration rechargée.",
   "projects.fromTemplate": "Nouveau projet à partir d'un modèle",
@@ -1095,6 +1102,13 @@ const fr: Messages = {
   "roadmap.upOne": "Monter {name}",
   "roadmap.downOne": "Descendre {name}",
   "roadmap.order": "Dans l'ordre d'exécution : la première démarre en premier.",
+  "projects.taskBudget": "Budget par tâche",
+  "projects.taskBudgetOf": "Budget par tâche pour {name} (USD)",
+  "projects.taskBudgetInvalid": "Saisissez un montant supérieur à 0 et jusqu'à 1000, ou laissez vide pour aucune limite.",
+  "projects.noLimit": "sans limite",
+  "projects.useFile": "Reprendre la valeur du fichier",
+  "projects.budgetFromFile": "depuis .sads/project.yaml",
+  "projects.budgetFromSads": "réglé ici",
 };
 
 export type Lang = "en" | "fr";

@@ -45,6 +45,7 @@ Le fichier `openapi.json` commité est généré depuis le code (`uv run python 
 | POST | `/projects` | `{"path", "config"?, "write_config"?}` : enregistrer |
 | GET | `/projects`, `/projects/{nom-ou-id}` | Lister, afficher |
 | POST | `/projects/{ref}/reload` | Relire `.sads/project.yaml` et réindexer les connaissances |
+| PUT | `/projects/{ref}/budget` | Budget par tâche gardé par SADS à la place de celui du fichier : `{"per_task_usd": 5}`, `{"per_task_usd": null}` (aucune limite) ou `{"follow_file": true}` |
 | POST | `/projects/{ref}/archive` | Archiver |
 | GET | `/templates` | Modèles de projet : nom, description, fichiers |
 | POST | `/projects/init` | `{"path", "template", "name"?, "description"?}` : créer le dossier et le dépôt depuis un modèle, commiter, enregistrer (`201`). N'écrase jamais un fichier |

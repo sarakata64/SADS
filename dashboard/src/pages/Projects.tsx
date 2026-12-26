@@ -21,6 +21,7 @@ export function Projects() {
                   <th>{t("projects.branch")}</th>
                   <th>{t("projects.classification")}</th>
                   <th>{t("projects.gates")}</th>
+                  <th>{t("projects.taskBudget")}</th>
                   <th>{t("quality.status")}</th>
                   <th />
                 </tr>
@@ -69,6 +70,9 @@ function ProjectRow({ p, open, toggle, reload }: {
         </td>
         <td>{Object.keys((p.config.gates as object | undefined) ?? {}).join(", ")}</td>
         <td>
+          <TaskBudget p={p} onDone={reload} />
+        </td>
+        <td>
           <Badge value={p.status} />
         </td>
         <td>
@@ -90,13 +94,90 @@ function ProjectRow({ p, open, toggle, reload }: {
       </tr>
       {open ? (
         <tr>
-          <td colSpan={7}>
+          <td colSpan={8}>
             <p className="muted">{t("projects.configHelp")}</p>
             <Pre text={toYaml(p.config)} label={`config-${p.name}`} />
           </td>
         </tr>
       ) : null}
     </>
+  );
+}
+
+/** The per-task budget in force: chosen in SADS, else the one of .sads/project.yaml. */
+export function taskBudget(p: Project): { usd: number | null; fromFile: boolean } {
+  const fromFile = p.budget_override === null || p.budget_override === undefined;
+  const source = fromFile ? ((p.config.budget as { per_task_usd?: number } | undefined) ?? {}) : p.budget_override!;
+  const usd = source.per_task_usd;
+  return { usd: typeof usd === "number" ? usd : null, fromFile };
+}
+
+/** Change the per-task budget without touching the repository: an amount, empty for
+ * no limit, or back to the value of .sads/project.yaml. */
+function TaskBudget({ p, onDone }: { p: Project; onDone: () => void }) {
+  const { t } = useI18n();
+  const current = taskBudget(p);
+  const [value, setValue] = useState(current.usd === null ? "" : String(current.usd));
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const send = async (body: { follow_file?: boolean; per_task_usd?: number | null }) => {
+    setError(undefined);
+    setSaved(false);
+    setBusy(true);
+    try {
+      const updated = await api.setProjectBudget(p.id, body);
+      const now = taskBudget(updated);
+      setValue(now.usd === null ? "" : String(now.usd));
+      setSaved(true);
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form
+      className="budget-form"
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        const amount = value.trim() === "" ? null : Number(value);
+        if (amount !== null && (!Number.isFinite(amount) || amount <= 0 || amount > 1000)) {
+          setError(t("projects.taskBudgetInvalid"));
+          return;
+        }
+        void send({ per_task_usd: amount });
+      }}
+    >
+      <span className="muted">$</span>
+      <input
+        type="number"
+        min={0.01}
+        max={1000}
+        step={0.5}
+        inputMode="decimal"
+        value={value}
+        placeholder={t("projects.noLimit")}
+        aria-label={t("projects.taskBudgetOf", { name: p.name })}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setSaved(false);
+        }}
+      />
+      <button type="submit" className="btn btn-secondary" disabled={busy}>
+        {t("providers.save")}
+      </button>
+      {current.fromFile ? null : (
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void send({ follow_file: true })}>
+          {t("projects.useFile")}
+        </button>
+      )}
+      <span className="muted">{current.fromFile ? t("projects.budgetFromFile") : t("projects.budgetFromSads")}</span>
+      {saved ? <span className="saved" role="status">{t("providers.saved")}</span> : null}
+      {error ? <ErrorBox message={error} /> : null}
+    </form>
   );
 }
 

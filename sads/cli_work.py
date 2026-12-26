@@ -21,7 +21,7 @@ from sads.db.models import Mission, Project
 from sads.db.session import create_db_engine, create_session_factory, write_session
 from sads.orchestrator.missions import mission_tasks, summarize
 from sads.projects.config import dump_project_config
-from sads.projects.registry import get_project
+from sads.projects.registry import get_project, set_task_budget, task_budget
 
 project_app = typer.Typer(help="Register and inspect projects.", no_args_is_help=True)
 mission_app = typer.Typer(help="Create, plan, approve and cancel missions.", no_args_is_help=True)
@@ -212,6 +212,33 @@ def project_show(ref: str) -> None:
                 {"id": p.id, "path": p.repo_path, **p.config}, sort_keys=False, allow_unicode=True
             )
         )
+
+
+@project_app.command("budget")
+def project_budget(
+    ref: str,
+    usd: Annotated[
+        float | None, typer.Option("--usd", help="Limit per agent session, in USD.")
+    ] = None,
+    unlimited: Annotated[bool, typer.Option("--unlimited", help="No per-task limit.")] = False,
+    from_file: Annotated[
+        bool, typer.Option("--from-file", help="Use the value of .sads/project.yaml again.")
+    ] = False,
+) -> None:
+    """Show or choose the per-task budget, without changing the repository."""
+    if sum([usd is not None, unlimited, from_file]) > 1:
+        raise typer.BadParameter("choose one of --usd, --unlimited, --from-file")
+    with _db(write=True) as (session, settings):
+        p = get_project(session, ref)
+        if usd is not None or unlimited or from_file:
+            set_task_budget(
+                session, p, follow_file=from_file, per_task_usd=usd, actor=settings.human_actor
+            )
+            session.commit()
+        value = task_budget(p)
+        source = ".sads/project.yaml" if p.budget_override is None else "SADS"
+        shown = "no limit" if value is None else f"{value:g} USD"
+        typer.echo(f"{p.name}: per-task budget {shown} (set in {source})")
 
 
 # --- missions --------------------------------------------------------------------------

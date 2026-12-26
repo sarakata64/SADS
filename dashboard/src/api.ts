@@ -75,6 +75,8 @@ export interface Project {
   classification: string;
   status: string;
   config: Json;
+  /** Per-task budget chosen in SADS: null follows .sads/project.yaml, {} is no limit. */
+  budget_override?: { per_task_usd?: number } | null;
   created_at: string;
 }
 export interface Mission {
@@ -534,6 +536,8 @@ export const api = {
   addProject: (path: string) => request<Project>("POST", "/projects", { path }),
   reloadProject: (ref: string) =>
     request<Project>("POST", `/projects/${encodeURIComponent(ref)}/reload`),
+  setProjectBudget: (ref: string, body: { follow_file?: boolean; per_task_usd?: number | null }) =>
+    request<Project>("PUT", `/projects/${encodeURIComponent(ref)}/budget`, body),
   templates: () => request<Template[]>("GET", "/templates"),
   initProject: (body: { path: string; template: string; name?: string; description?: string }) =>
     request<Project>("POST", "/projects/init", body),
