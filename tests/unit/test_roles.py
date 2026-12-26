@@ -22,10 +22,10 @@ READ_ONLY = {
 
 def test_catalogue() -> None:
     roles = load_roles()
-    assert len(roles) == 20
-    assert len(dispatchable_roles()) == 19
+    assert len(roles) == 22
+    assert len(dispatchable_roles()) == 21
     assert not roles["master-orchestrator"].dispatchable
-    assert len(load_skills()) == 13
+    assert len(load_skills()) == 22
     assert "static-website" in roles["frontend-engineer"].skills
     for name, role in roles.items():
         assert role.prompt.strip(), name
@@ -36,8 +36,25 @@ STACK_SKILLS = {
     "nextjs-typescript": {"frontend-engineer"},
     "flutter-mobile": {"mobile-engineer"},
     "fastapi-backend": {"backend-engineer", "database-engineer"},
-    "media-provenance": {"backend-engineer", "security-auditor"},
+    "media-provenance": {"backend-engineer", "security-auditor", "cryptography-engineer"},
     "docker-deploy": {"devops-engineer", "reliability-engineer"},
+    "post-quantum-crypto": {
+        "backend-engineer",
+        "cryptography-engineer",
+        "devops-engineer",
+        "mobile-engineer",
+        "network-engineer",
+        "security-auditor",
+        "software-architect",
+    },
+    "seo": {"frontend-engineer", "seo-specialist"},
+    "aeo": {"seo-specialist", "documentation-agent"},
+    "geo": {"seo-specialist", "documentation-agent"},
+    "saas-security": {"backend-engineer", "security-auditor"},
+    "gdpr-privacy": {"backend-engineer", "database-engineer", "compliance-reviewer"},
+    "public-api": {"backend-engineer", "software-architect"},
+    "billing-subscriptions": {"backend-engineer"},
+    "media-forensics": {"ai-engineer"},
 }
 
 
@@ -51,6 +68,31 @@ def test_stack_skills_are_attached_and_scoped() -> None:
         assert skills[skill].body.splitlines()[2].startswith("Applies "), skill
     # The static-site rules ("no framework") must not fight a framework skill.
     assert "Applies only when" in skills["static-website"].body
+
+
+def test_cryptography_prefers_post_quantum() -> None:
+    skills = load_skills()
+    pq = skills["post-quantum-crypto"].body
+    for standard in ("ML-KEM (FIPS 203)", "ML-DSA (FIPS 204)", "SLH-DSA (FIPS 205)", "Hybrid"):
+        assert standard in pq, standard
+    assert "post-quantum-crypto" in skills["media-provenance"].body
+    assert "X25519MLKEM768" in skills["docker-deploy"].body
+    assert "post-quantum" in get_role("cryptography-engineer").prompt
+
+
+def test_seo_specialist_stays_on_public_pages() -> None:
+    from sads.security.policy import matches_any
+
+    scope = get_role("seo-specialist").effective_write_scope({})
+    for allowed in ("apps/web/app/page.tsx", "public/robots.txt", "content/faq.mdx", "index.html"):
+        assert matches_any(allowed, scope), allowed
+    for refused in (
+        "backend/app/main.py",
+        "infrastructure/nginx/site.conf",
+        ".env",
+        "apps/mobile/lib/main.dart",
+    ):
+        assert not matches_any(refused, scope), refused
 
 
 def test_skill_folder_matches_its_name() -> None:

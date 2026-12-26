@@ -68,7 +68,7 @@ npm run test:e2e       # end-to-end tests against a real, throwaway SADS backend
 - [Worked example, C++](docs/configuration-example-cpp.md): a Windows desktop application in C++ (CMake, MSVC), from the template to delivery
 - [Integration](docs/integration.md): bring an existing repository in, run the same checks as SADS in CI (`sads project check`), drive SADS from scripts, notify Slack, Teams, Discord or any program (webhooks)
 - [Configuring providers](docs/providers.md): models, ranks, capabilities, budgets, routing
-- [Agents, skills and prompts](docs/agents.md): the 20 roles, skills, and exactly what an agent receives
+- [Agents, skills and prompts](docs/agents.md): the 22 roles, skills, and exactly what an agent receives
 - [HTTP API](docs/api.md) and its [OpenAPI document](docs/api/openapi.json)
 - [Security](docs/security.md)
 - [Operations](docs/operations.md): services, monitoring, backup and restore, upgrades, troubleshooting

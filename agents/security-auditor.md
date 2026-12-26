@@ -9,6 +9,8 @@ skills:
 - security-review
 - code-audit
 - media-provenance
+- post-quantum-crypto
+- saas-security
 produces: analysis
 ---
 

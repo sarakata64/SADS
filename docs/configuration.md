@@ -250,7 +250,7 @@ tasks:
 
 ## 5. Roles: `agents/<role>.md`
 
-There are 20 roles; 19 can receive tasks. The full list and what each one may do: [Agents, skills and prompts](agents.md#the-20-roles).
+There are 22 roles; 21 can receive tasks. The full list and what each one may do: [Agents, skills and prompts](agents.md#the-22-roles).
 
 | Header field | Default | Meaning |
 |---|---|---|

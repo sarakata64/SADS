@@ -11,6 +11,7 @@ write_scope:
 skills:
 - debugging
 - security-review
+- post-quantum-crypto
 ---
 
 # Network Engineer

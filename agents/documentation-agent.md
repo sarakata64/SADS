@@ -11,6 +11,9 @@ write_scope:
 - README*
 - CHANGELOG*
 produces: analysis
+skills:
+- aeo
+- geo
 ---
 
 # Documentation Agent

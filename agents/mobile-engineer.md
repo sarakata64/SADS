@@ -12,6 +12,7 @@ skills:
 - testing
 - debugging
 - flutter-mobile
+- post-quantum-crypto
 ---
 
 # Mobile Engineer

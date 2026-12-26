@@ -13,7 +13,7 @@ Tout ce qui suit se fait depuis le tableau de bord (<http://127.0.0.1:8765>), la
 | **Projet** | Un dépôt Git enregistré dans SADS. Sa configuration est dans `.sads/project.yaml` |
 | **Mission** | Un objectif pour un projet. Elle est planifiée en tâches, exécutée, vérifiée, puis livrée |
 | **Tâche** | Une unité de travail pour un rôle, par exemple « Ajouter la route d'export » pour `backend-engineer`. Elle peut dépendre d'autres tâches |
-| **Rôle** | L'une des 20 définitions d'agent de `agents/` : ce que fait l'agent, les outils qu'il peut utiliser, où il peut écrire |
+| **Rôle** | L'une des 22 définitions d'agent de `agents/` : ce que fait l'agent, les outils qu'il peut utiliser, où il peut écrire |
 | **Exécution** (run) | Une session d'agent sur une tâche (ou une session de planification ou de revue). Une tâche peut demander plusieurs exécutions |
 | **Gate** | Une commande de `project.yaml` (tests, linter, vérificateur de types, build) qui doit passer sur le commit de l'agent |
 | **Approbation** | Une décision que seul un humain peut prendre : plan, livraison, commande destructive, partage d'une leçon |

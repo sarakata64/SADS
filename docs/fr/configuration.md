@@ -254,7 +254,7 @@ tasks:
 
 ## 5. Rôles : `agents/<rôle>.md`
 
-Il y a 20 rôles ; 19 peuvent recevoir des tâches. La liste complète et ce que chacun peut faire : [Agents, skills et prompts](agents.md#les-20-rôles).
+Il y a 22 rôles ; 21 peuvent recevoir des tâches. La liste complète et ce que chacun peut faire : [Agents, skills et prompts](agents.md#les-22-rôles).
 
 | Champ d'en-tête | Défaut | Rôle |
 |---|---|---|

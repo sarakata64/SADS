@@ -7,6 +7,7 @@ tools:
 - shell
 skills:
 - code-audit
+- gdpr-privacy
 produces: analysis
 ---
 

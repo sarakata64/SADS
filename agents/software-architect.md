@@ -11,6 +11,8 @@ write_scope:
 - '**/*.md'
 skills:
 - project-analysis
+- public-api
+- post-quantum-crypto
 produces: analysis
 ---
 

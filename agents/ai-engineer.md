@@ -10,6 +10,7 @@ write_scope:
 - '**'
 skills:
 - testing
+- media-forensics
 ---
 
 # AI Engineer

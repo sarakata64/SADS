@@ -23,6 +23,7 @@ write_scope:
 skills:
 - release-management
 - docker-deploy
+- post-quantum-crypto
 ---
 
 # DevOps Engineer

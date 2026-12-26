@@ -21,32 +21,34 @@ SADS ne confie pas un projet entier à une seule IA. Il donne chaque tâche à u
 - **Les rôles et les skills** sont chargés une fois par processus. Après les avoir modifiés, redémarrez `sads run`, ainsi que `sads serve` et tout `plan-auto` en cours. Avec le script d'installation (installation éditable), il n'y a rien à réinstaller.
 - **Les réglages du projet** sont lus dans la base pour chaque tâche. Après avoir modifié `.sads/project.yaml`, rechargez le projet avec **Recharger** sur la page Projets ou `POST /api/v1/projects/<nom>/reload` (sans redémarrer). Le rechargement réindexe aussi les connaissances du projet.
 
-## Les 20 rôles
+## Les 22 rôles
 
 | Rôle | Outils | Écrit où | Skills | Produit |
 |---|---|---|---|---|
 | `project-manager` | read | — | project-analysis | Des plans (exige `structured_output`) |
-| `software-architect` | read, write | `docs/**`, `adr/**`, `**/*.md` | project-analysis | Analyse |
-| `backend-engineer` | read, write, shell | partout | testing, debugging, fastapi-backend, media-provenance | Code |
-| `frontend-engineer` | read, write, shell | partout | testing, debugging, static-website, nextjs-typescript | Code |
-| `mobile-engineer` | read, write, shell | partout | testing, debugging, flutter-mobile | Code |
-| `database-engineer` | read, write, shell | partout | testing, fastapi-backend | Code |
-| `ai-engineer` | read, write, shell | partout | testing | Code |
+| `software-architect` | read, write | `docs/**`, `adr/**`, `**/*.md` | project-analysis, public-api, post-quantum-crypto | Analyse |
+| `backend-engineer` | read, write, shell | partout | testing, debugging, fastapi-backend, media-provenance, post-quantum-crypto, saas-security, public-api, billing-subscriptions, gdpr-privacy | Code |
+| `frontend-engineer` | read, write, shell | partout | testing, debugging, static-website, nextjs-typescript, seo | Code |
+| `mobile-engineer` | read, write, shell | partout | testing, debugging, flutter-mobile, post-quantum-crypto | Code |
+| `database-engineer` | read, write, shell | partout | testing, fastapi-backend, gdpr-privacy | Code |
+| `ai-engineer` | read, write, shell | partout | testing, media-forensics | Code |
+| `cryptography-engineer` | read, write, shell | partout | testing, post-quantum-crypto, media-provenance, security-review | Code |
 | `systems-engineer` | read, write, shell | partout | debugging, performance-analysis | Code |
-| `network-engineer` | read, write, shell | partout | debugging, security-review | Code |
-| `devops-engineer` | read, write, shell | fichiers de CI, Dockerfiles, `docker/**`, `scripts/**`, `infra/**`, `infrastructure/**`, `deploy/**`, Markdown | release-management, docker-deploy | Code |
+| `network-engineer` | read, write, shell | partout | debugging, security-review, post-quantum-crypto | Code |
+| `devops-engineer` | read, write, shell | fichiers de CI, Dockerfiles, `docker/**`, `scripts/**`, `infra/**`, `infrastructure/**`, `deploy/**`, Markdown | release-management, docker-deploy, post-quantum-crypto | Code |
 | `qa-engineer` | read, write, shell | fichiers de test seulement | testing | Code |
 | `release-manager` | read, write, shell | changelog, fichiers de version, `pyproject.toml`, `package.json`, Markdown | release-management | Code |
-| `documentation-agent` | read, write | `docs/**`, `**/*.md`, `README*`, `CHANGELOG*` | — | Analyse |
+| `documentation-agent` | read, write | `docs/**`, `**/*.md`, `README*`, `CHANGELOG*` | aeo, geo | Analyse |
+| `seo-specialist` | read, write, shell | sources des pages publiques (`**/app/**/*.tsx`, `**/pages/**`, `*.html`), `public/**`, `content/**`, traductions, Markdown, `robots.txt`, `llms.txt`, sitemaps | seo, aeo, geo | Code |
 | `code-reviewer` | read, shell | — | code-audit | Des revues (exige `structured_output` ; indépendant) |
-| `security-auditor` | read, shell | — | security-review, code-audit, media-provenance | Analyse |
-| `compliance-reviewer` | read, shell | — | code-audit | Analyse |
+| `security-auditor` | read, shell | — | security-review, code-audit, media-provenance, post-quantum-crypto, saas-security | Analyse |
+| `compliance-reviewer` | read, shell | — | code-audit, gdpr-privacy | Analyse |
 | `performance-engineer` | read, shell | — | performance-analysis | Analyse |
 | `reliability-engineer` | read, shell | — | debugging, docker-deploy | Analyse |
 | `research-agent` | read, web | — | — | Analyse (le seul rôle avec accès au web) |
 | `master-orchestrator` | read | — | — | Jamais assigné : l'orchestrateur de SADS tient ce rôle lui-même |
 
-Cela fait **19 rôles qui peuvent recevoir des tâches**. Le planificateur choisit parmi eux pour chaque tâche d'une mission : une mission n'utilise que les rôles dont son plan a besoin.
+Cela fait **21 rôles qui peuvent recevoir des tâches**. Le planificateur choisit parmi eux pour chaque tâche d'une mission : une mission n'utilise que les rôles dont son plan a besoin.
 
 **La colonne « Produit » compte :**
 
@@ -133,18 +135,27 @@ description: How to build a fast, accessible static website without a framework.
 | Skill | Ce qu'il enseigne | Utilisé par |
 |---|---|---|
 | `testing` | Trouver la commande de test du projet, un comportement par test, le test d'abord quand on corrige un bug, ne jamais affaiblir un test, donner la commande exacte | La plupart des rôles de code |
-| `debugging` | Reproduire, une hypothèse à la fois, corriger la cause, garder un test de non-régression | backend, frontend, mobile, systems, network, reliability |
-| `code-audit` | Liste de contrôle de revue : justesse, sécurité, maintenabilité | code-reviewer, security-auditor, compliance-reviewer |
-| `security-review` | Liste de contrôle de sécurité inspirée de l'OWASP | security-auditor, network-engineer |
+| `debugging` | Reproduire, une hypothèse à la fois, corriger la cause, garder un test de non-régression | backend-engineer, frontend-engineer, mobile-engineer, network-engineer, reliability-engineer, systems-engineer |
+| `code-audit` | Liste de contrôle de revue : justesse, sécurité, maintenabilité | code-reviewer, compliance-reviewer, security-auditor |
+| `security-review` | Liste de contrôle de sécurité inspirée de l'OWASP | cryptography-engineer, network-engineer, security-auditor |
 | `performance-analysis` | Mesurer, localiser, puis optimiser | performance-engineer, systems-engineer |
 | `project-analysis` | Comprendre vite un dépôt inconnu | project-manager, software-architect |
-| `release-management` | Préparer une version sans risque | release-manager, devops-engineer |
+| `release-management` | Préparer une version sans risque | devops-engineer, release-manager |
 | `static-website` | Site statique accessible, sans framework ni CDN (seulement pour un projet sans framework) | frontend-engineer |
 | `nextjs-typescript` | Next.js en TypeScript strict avec Tailwind : composants serveur d'abord, aucun secret dans `NEXT_PUBLIC_`, vérification des types, lint, tests et build | frontend-engineer |
 | `flutter-mobile` | Flutter pour Android et iOS : stockage sécurisé, permissions déclarées, configuration par `--dart-define`, `flutter analyze` et `flutter test` | mobile-engineer |
 | `fastapi-backend` | FastAPI, Pydantic, SQLAlchemy 2.0, migrations Alembic réversibles, PostgreSQL comme source de vérité, Redis avec durée de vie, tests sur une base jetable | backend-engineer, database-engineer |
-| `media-provenance` | SHA-256, Ed25519, RFC 3161 et C2PA avec des bibliothèques reconnues uniquement : original conservé à l'octet près, données signées canoniques, clés hors du dépôt, tests qui altèrent le fichier | backend-engineer, security-auditor |
+| `media-provenance` | SHA-256, signatures hybrides Ed25519 + ML-DSA, RFC 3161 et C2PA avec des bibliothèques reconnues uniquement : original conservé à l'octet près, données signées canoniques, clés hors du dépôt, tests qui altèrent le fichier | backend-engineer, cryptography-engineer, security-auditor |
 | `docker-deploy` | Dockerfiles, Compose, Nginx, GitHub Actions, stockage compatible S3 (R2), OpenTelemetry, Prometheus et Grafana ; ne déploie jamais | devops-engineer, reliability-engineer |
+| `post-quantum-crypto` | Privilégier les standards post-quantiques du NIST (ML-KEM, ML-DSA, SLH-DSA) en hybride avec un algorithme classique, agilité cryptographique, limites dites honnêtement là où un standard reste classique | backend-engineer, cryptography-engineer, devops-engineer, mobile-engineer, network-engineer, security-auditor, software-architect |
+| `seo` | SEO technique : métadonnées, canonical et `hreflang`, contenu rendu côté serveur, `robots.txt` et sitemap, `noindex` sur les pages privées, JSON-LD conforme à la page, aucune affirmation inventée | frontend-engineer, seo-specialist |
+| `aeo` | Answer Engine Optimization : une vraie question par titre, la réponse directe d'abord, étapes et tableaux, données FAQ ou HowTo seulement si elles sont visibles | documentation-agent, seo-specialist |
+| `geo` | Generative Engine Optimization : une entité claire, des passages autonomes, des faits précis et sourcés, l'accès des robots d'IA laissé à la décision du projet, rien de caché destiné aux IA | documentation-agent, seo-specialist |
+| `saas-security` | Passkeys, MFA, Argon2id, sessions, refus par défaut, isolation des organisations, limites de débit, protection contre le rejeu, clés d'API hachées, journal d'audit | backend-engineer, security-auditor |
+| `gdpr-privacy` | Minimisation, localisation masquée par défaut, consentement enregistré, export et suppression, tâches de rétention, analyse d'impact ; n'affirme jamais la conformité | backend-engineer, compliance-reviewer, database-engineer |
+| `public-api` | Contrat OpenAPI, versions `/v1`, scopes et quotas, `Idempotency-Key`, problem details, téléversements reprenables, webhooks signés | backend-engineer, software-architect |
+| `billing-subscriptions` | Offres et prix stockés comme des données, prestataire de paiement en mode test uniquement, webhooks signés, quotas atomiques, factures immuables | backend-engineer |
+| `media-forensics` | Détecteurs interchangeables, chaque analyse enregistrée, mesurée sur des données séparées, probabilités par détecteur, jamais « authentique parce que rien n'a été trouvé » | ai-engineer |
 
 Chaque rôle reçoit ses skills sur tous les projets. C'est pourquoi chaque skill technologique commence par la condition dans laquelle il s'applique (« Applies when the project's package.json depends on `next` ») : sur un projet sans cette technologie, l'agent l'ignore.
 

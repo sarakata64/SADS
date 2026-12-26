@@ -13,7 +13,7 @@ Everything below can be done from the dashboard (<http://127.0.0.1:8765>), the C
 | **Project** | A Git repository registered with SADS, with its configuration in `.sads/project.yaml` |
 | **Mission** | A goal for one project. It is planned into tasks, run, verified, then delivered |
 | **Task** | One unit of work for one role, such as "Add the export endpoint" for `backend-engineer`. It may depend on other tasks |
-| **Role** | One of 20 agent definitions in `agents/`: what the agent does, which tools it may use, where it may write |
+| **Role** | One of 22 agent definitions in `agents/`: what the agent does, which tools it may use, where it may write |
 | **Run** | One agent session on a task (or a planning or review session). A task may need several runs |
 | **Gate** | A command from `project.yaml` (tests, linter, type checker, build) that must pass on the agent's commit |
 | **Approval** | A decision only a human can take: plan, delivery, a destructive command, a knowledge promotion |

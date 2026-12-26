@@ -13,6 +13,11 @@ skills:
 - debugging
 - fastapi-backend
 - media-provenance
+- post-quantum-crypto
+- saas-security
+- public-api
+- billing-subscriptions
+- gdpr-privacy
 ---
 
 # Backend Engineer

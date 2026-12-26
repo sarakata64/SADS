@@ -13,6 +13,7 @@ skills:
 - debugging
 - static-website
 - nextjs-typescript
+- seo
 ---
 
 # Frontend Engineer

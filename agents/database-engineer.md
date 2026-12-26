@@ -11,6 +11,7 @@ write_scope:
 skills:
 - testing
 - fastapi-backend
+- gdpr-privacy
 ---
 
 # Database Engineer
